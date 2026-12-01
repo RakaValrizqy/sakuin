@@ -123,8 +123,8 @@ class UpdateService {
                 .toList() ??
             const ['arm64-v8a'];
         return AppVersionInfo(
-          versionName: (raw['versionName'] as String?) ?? '1.8.2',
-          versionCode: (raw['versionCode'] as int?) ?? 18,
+          versionName: (raw['versionName'] as String?) ?? '1.9.0',
+          versionCode: (raw['versionCode'] as int?) ?? 19,
           supportedAbis: abis,
         );
       }
@@ -132,8 +132,8 @@ class UpdateService {
       // Fallback di lingkungan non-Android / unit test.
     }
     return const AppVersionInfo(
-      versionName: '1.8.2',
-      versionCode: 18,
+      versionName: '1.9.0',
+      versionCode: 19,
       supportedAbis: ['arm64-v8a'],
     );
   }

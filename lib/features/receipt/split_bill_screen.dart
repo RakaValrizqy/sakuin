@@ -520,6 +520,7 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
                 : 'Split Bill ${widget.merchantName}',
             createdAt: widget.occurredAt,
             walletId: effectiveWalletId,
+            pocketId: _pocketId,
           );
           createdDebts++;
         }

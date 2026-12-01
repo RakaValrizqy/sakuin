@@ -81,8 +81,10 @@ class DebtActions {
     required DateTime createdAt,
     DateTime? dueDate,
     int? walletId,
+    int? pocketId,
   }) async {
     final person = await _db.findOrCreatePerson(personName, phone: personPhone);
+    final effectivePocketId = walletId == null ? null : pocketId;
     late int debtId;
     if (existingId != null) {
       await (_db.update(
@@ -96,6 +98,7 @@ class DebtActions {
           createdAt: Value(createdAt.toUtc().millisecondsSinceEpoch),
           dueDate: Value(dueDate?.toUtc().millisecondsSinceEpoch),
           walletId: Value(walletId),
+          pocketId: Value(effectivePocketId),
         ),
       );
       debtId = existingId;
@@ -111,6 +114,7 @@ class DebtActions {
               createdAt: createdAt.toUtc().millisecondsSinceEpoch,
               dueDate: Value(dueDate?.toUtc().millisecondsSinceEpoch),
               walletId: Value(walletId),
+              pocketId: Value(effectivePocketId),
             ),
           );
     }
@@ -130,6 +134,7 @@ class DebtActions {
     required int amount,
     required DateTime paidAt,
     int? walletId,
+    int? pocketId,
     String note = '',
   }) async {
     await _db.addDebtPayment(
@@ -137,6 +142,7 @@ class DebtActions {
       amount: amount,
       paidAt: paidAt,
       walletId: walletId,
+      pocketId: walletId == null ? null : pocketId,
       note: note,
     );
     final newRemaining = (debtSummary.remaining - amount).clamp(

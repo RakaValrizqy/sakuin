@@ -55,6 +55,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
   DateTime? _dueDate;
   late bool _affectWallet;
   int? _walletId;
+  int? _pocketId;
   bool _saving = false;
 
   @override
@@ -77,12 +78,14 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
           : null;
       _affectWallet = e.debt.walletId != null;
       _walletId = e.debt.walletId;
+      _pocketId = e.debt.pocketId;
     } else {
       _nameCtrl.text = widget.prefillPersonName ?? '';
       _direction = widget.initialDirection;
       _createdAt = DateTime.now();
       _affectWallet = false;
       _walletId = ref.read(settingsProvider).lastWalletId;
+      _pocketId = null;
     }
   }
 
@@ -124,6 +127,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
           createdAt: _createdAt,
           dueDate: _dueDate,
           walletId: _affectWallet ? _walletId : null,
+          pocketId: _affectWallet ? _pocketId : null,
         );
     AppHaptics.medium(ref.read(settingsProvider).hapticsEnabled);
     if (mounted) Navigator.of(context).pop(id);
@@ -134,8 +138,21 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
     final people = ref.watch(peopleProvider).valueOrNull ?? const [];
     final wallets =
         ref.watch(walletsWithBalancesProvider).valueOrNull ?? const [];
+    final allPockets =
+        ref.watch(allActivePocketsProvider).valueOrNull ?? const [];
     if (_walletId == null && wallets.isNotEmpty) {
       _walletId = wallets.first.wallet.id;
+    } else if (_walletId != null &&
+        wallets.isNotEmpty &&
+        !wallets.any((w) => w.wallet.id == _walletId)) {
+      _walletId = wallets.first.wallet.id;
+    }
+    final walletPockets = allPockets
+        .where((p) => p.pocket.walletId == _walletId)
+        .toList();
+    if (_pocketId != null &&
+        !walletPockets.any((p) => p.pocket.id == _pocketId)) {
+      _pocketId = null;
     }
 
     final query = _nameCtrl.text.trim().toLowerCase();
@@ -304,8 +321,35 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                       child: Text(wb.wallet.name),
                     ),
                 ],
-                onChanged: (v) => setState(() => _walletId = v),
+                onChanged: (v) => setState(() {
+                  _walletId = v;
+                  _pocketId = null;
+                }),
               ),
+              if (walletPockets.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int?>(
+                  key: ValueKey('debt_pocket_${_walletId}_$_pocketId'),
+                  initialValue: _pocketId,
+                  decoration: const InputDecoration(
+                    labelText: 'Pos Budget Saku (opsional)',
+                  ),
+                  items: [
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('Saldo Bebas'),
+                    ),
+                    for (final p in walletPockets)
+                      DropdownMenuItem<int?>(
+                        value: p.pocket.id,
+                        child: Text(
+                          '${p.pocket.name} (${CurrencyFormatter.formatCompact(p.balance)})',
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => _pocketId = v),
+                ),
+              ],
               const SizedBox(height: 12),
             ],
 

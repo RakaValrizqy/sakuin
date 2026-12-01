@@ -236,22 +236,10 @@ class _SettleDebtFromIncomeSheetState
           amount: amt,
           paidAt: widget.occurredAt,
           walletId: _walletId,
+          pocketId: _pocketId,
           note: payNote,
         );
         settledCount++;
-      }
-
-      // Jika pengguna memilih Pos Budget tujuan, masukkan dana pelunasan dari Saldo Bebas ke pos tsb
-      if (_pocketId != null) {
-        await ref
-            .read(walletActionsProvider)
-            .allocateOrMovePocket(
-              walletId: _walletId,
-              fromPocketId: null,
-              toPocketId: _pocketId,
-              amount: totalAllocated,
-              note: 'Pelunasan piutang ($payNote)',
-            );
       }
 
       // Jika nominal transfer lebih besar dari total piutang yang dilunasi,

@@ -36,7 +36,7 @@ class BackupPreview {
 class BackupService {
   BackupService(this._db);
 
-  static const int currentBackupVersion = 4;
+  static const int currentBackupVersion = 5;
   final AppDatabase _db;
 
   Future<String> buildJsonBackup() async {
@@ -506,6 +506,9 @@ class BackupService {
                   walletId: Value(
                     d.walletId == null ? null : walletIdMap[d.walletId],
                   ),
+                  pocketId: Value(
+                    d.pocketId == null ? null : pocketIdMap[d.pocketId],
+                  ),
                   status: Value(d.status),
                 ),
               );
@@ -525,6 +528,9 @@ class BackupService {
                   paidAt: dp.paidAt,
                   walletId: Value(
                     dp.walletId == null ? null : walletIdMap[dp.walletId],
+                  ),
+                  pocketId: Value(
+                    dp.pocketId == null ? null : pocketIdMap[dp.pocketId],
                   ),
                   note: Value(dp.note),
                 ),

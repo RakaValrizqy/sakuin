@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/constants/app_colors.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/services/settings_service.dart';
+import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
@@ -12,6 +13,7 @@ import 'package:sakuin/features/transaction/split_transaction_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_form_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 import 'package:sakuin/features/transaction/widgets/transaction_tile.dart';
+import 'package:sakuin/features/wallet/wallet_ledger_screen.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
 
 class TransactionListScreen extends ConsumerStatefulWidget {
@@ -309,6 +311,11 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(paginatedTransactionsProvider);
     final filter = ref.watch(transactionFilterProvider);
+    final wallets =
+        ref.watch(walletsWithBalancesProvider).valueOrNull ?? const [];
+    final selectedWallet = filter.walletId == null
+        ? null
+        : wallets.where((w) => w.wallet.id == filter.walletId).firstOrNull;
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final selectionMode = _selectedIds.isNotEmpty;
@@ -400,6 +407,74 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
             ),
       body: Column(
         children: [
+          // Filter Cepat per Dompet (1 ketuk) + Pintasan Mutasi Saldo Berjalan
+          if (wallets.isNotEmpty)
+            SizedBox(
+              height: 46,
+              child: ListView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 4,
+                ),
+                scrollDirection: Axis.horizontal,
+                children: [
+                  ChoiceChip(
+                    label: const Text('Semua Dompet'),
+                    selected: filter.walletId == null,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) {
+                      ref.read(transactionFilterProvider.notifier).state =
+                          filter.copyWith(clearWallet: true);
+                    },
+                  ),
+                  for (final wb in wallets) ...[
+                    const SizedBox(width: 6),
+                    ChoiceChip(
+                      label: Text(wb.wallet.name),
+                      selected: filter.walletId == wb.wallet.id,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) {
+                        ref.read(transactionFilterProvider.notifier).state =
+                            filter.copyWith(walletId: wb.wallet.id);
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          if (selectedWallet != null)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              color: cs.secondaryContainer.withValues(alpha: 0.35),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${selectedWallet.wallet.name}: ${CurrencyFormatter.format(selectedWallet.balance)}',
+                      style: tt.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => WalletLedgerScreen(
+                          walletId: selectedWallet.wallet.id,
+                          walletName: selectedWallet.wallet.name,
+                        ),
+                      ),
+                    ),
+                    icon: const Icon(Icons.receipt_long_rounded, size: 16),
+                    label: const Text('Cek Saldo Berjalan'),
+                  ),
+                ],
+              ),
+            ),
           if (filter.hasActiveFilters)
             Container(
               width: double.infinity,

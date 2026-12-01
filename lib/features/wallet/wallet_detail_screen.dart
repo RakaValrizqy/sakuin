@@ -10,11 +10,13 @@ import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
 import 'package:sakuin/core/widgets/category_icon.dart';
+import 'package:sakuin/features/transaction/transaction_form_sheet.dart';
 import 'package:sakuin/features/wallet/income_allocation_sheet.dart';
 import 'package:sakuin/features/wallet/pocket_sheets.dart';
 import 'package:sakuin/features/wallet/transfer_sheet.dart';
 import 'package:sakuin/features/wallet/unallocated_audit_sheet.dart';
 import 'package:sakuin/features/wallet/wallet_form_sheet.dart';
+import 'package:sakuin/features/wallet/wallet_ledger_screen.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
 
 class WalletDetailScreen extends ConsumerStatefulWidget {
@@ -229,6 +231,27 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.tonalIcon(
+                        onPressed: () async {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => WalletLedgerScreen(
+                                walletId: wb.wallet.id,
+                                walletName: wb.wallet.name,
+                              ),
+                            ),
+                          );
+                          _loadData();
+                        },
+                        icon: const Icon(Icons.receipt_long_rounded, size: 18),
+                        label: const Text(
+                          'Lihat Mutasi Lengkap & Saldo Berjalan',
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -602,7 +625,27 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
             ),
             const SizedBox(height: 16),
 
-            Text('Riwayat Transaksi', style: tt.titleMedium),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Riwayat Transaksi', style: tt.titleMedium),
+                TextButton.icon(
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => WalletLedgerScreen(
+                          walletId: wb.wallet.id,
+                          walletName: wb.wallet.name,
+                        ),
+                      ),
+                    );
+                    _loadData();
+                  },
+                  icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                  label: const Text('Semua & Saldo'),
+                ),
+              ],
+            ),
             const SizedBox(height: 8),
 
             if (_loading)
@@ -633,6 +676,13 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
                       _WalletTxRow(
                         detail: _transactions[i],
                         currentWalletId: widget.walletId,
+                        onTap: () async {
+                          final ok = await showTransactionFormSheet(
+                            context,
+                            existing: _transactions[i],
+                          );
+                          if (ok == true) _loadData();
+                        },
                       ),
                     ],
                   ],
@@ -768,10 +818,15 @@ class _PocketRow extends StatelessWidget {
 }
 
 class _WalletTxRow extends StatelessWidget {
-  const _WalletTxRow({required this.detail, required this.currentWalletId});
+  const _WalletTxRow({
+    required this.detail,
+    required this.currentWalletId,
+    this.onTap,
+  });
 
   final TransactionDetail detail;
   final int currentWalletId;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -790,6 +845,7 @@ class _WalletTxRow extends StatelessWidget {
         : '';
 
     return ListTile(
+      onTap: onTap,
       leading: CategoryIconBadge(
         iconKey: tx.type == 'transfer'
             ? 'admin_fee'

@@ -29,10 +29,13 @@ class DebtDetailScreen extends ConsumerWidget {
     final noteCtrl = TextEditingController();
     final wallets =
         ref.read(walletsWithBalancesProvider).valueOrNull ?? const [];
+    final allPockets =
+        ref.read(allActivePocketsProvider).valueOrNull ?? const [];
     var affectWallet = item.debt.walletId != null;
     int? walletId =
         item.debt.walletId ??
         (wallets.isNotEmpty ? wallets.first.wallet.id : null);
+    int? pocketId = item.debt.pocketId;
     var paidAt = DateTime.now();
 
     await showModalBottomSheet<void>(
@@ -40,132 +43,171 @@ class DebtDetailScreen extends ConsumerWidget {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Catat Pembayaran / Cicilan',
-                  style: Theme.of(ctx).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Sisa saat ini: ${CurrencyFormatter.format(item.remaining)}',
-                  style: Theme.of(ctx).textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: amountCtrl,
-                  autofocus: true,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [ThousandsSeparatorInputFormatter()],
-                  decoration: const InputDecoration(
-                    labelText: 'Nominal bayar',
-                    prefixText: 'Rp ',
+        builder: (ctx, setModalState) {
+          final walletPockets = allPockets
+              .where((p) => p.pocket.walletId == walletId)
+              .toList();
+          if (pocketId != null &&
+              !walletPockets.any((p) => p.pocket.id == pocketId)) {
+            pocketId = null;
+          }
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(ctx).bottom,
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Catat Pembayaran / Cicilan',
+                    style: Theme.of(ctx).textTheme.titleLarge,
                   ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    ActionChip(
-                      label: const Text('Lunas penuh'),
-                      onPressed: () {
-                        amountCtrl.text = CurrencyFormatter.format(
-                          item.remaining,
-                          withSymbol: false,
-                        );
-                      },
+                  const SizedBox(height: 6),
+                  Text(
+                    'Sisa saat ini: ${CurrencyFormatter.format(item.remaining)}',
+                    style: Theme.of(ctx).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: amountCtrl,
+                    autofocus: true,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [ThousandsSeparatorInputFormatter()],
+                    decoration: const InputDecoration(
+                      labelText: 'Nominal bayar',
+                      prefixText: 'Rp ',
                     ),
-                    if (item.remaining >= 2)
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    children: [
                       ActionChip(
-                        label: const Text('50%'),
+                        label: const Text('Lunas penuh'),
                         onPressed: () {
                           amountCtrl.text = CurrencyFormatter.format(
-                            item.remaining ~/ 2,
+                            item.remaining,
                             withSymbol: false,
                           );
                         },
                       ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.calendar_today_rounded),
-                  title: const Text('Tanggal bayar'),
-                  trailing: Text(AppDateUtils.formatShortDate(paidAt)),
-                  onTap: () async {
-                    final picked = await showDatePicker(
-                      context: ctx,
-                      initialDate: paidAt,
-                      firstDate: DateTime(2000),
-                      lastDate: DateTime(2100),
-                    );
-                    if (picked != null) setModalState(() => paidAt = picked);
-                  },
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Catat ke dompet'),
-                  value: affectWallet,
-                  onChanged: wallets.isEmpty
-                      ? null
-                      : (v) => setModalState(() => affectWallet = v),
-                ),
-                if (affectWallet && wallets.isNotEmpty) ...[
-                  DropdownButtonFormField<int>(
-                    initialValue: walletId,
-                    decoration: const InputDecoration(labelText: 'Dompet'),
-                    items: [
-                      for (final wb in wallets)
-                        DropdownMenuItem(
-                          value: wb.wallet.id,
-                          child: Text(wb.wallet.name),
+                      if (item.remaining >= 2)
+                        ActionChip(
+                          label: const Text('50%'),
+                          onPressed: () {
+                            amountCtrl.text = CurrencyFormatter.format(
+                              item.remaining ~/ 2,
+                              withSymbol: false,
+                            );
+                          },
                         ),
                     ],
-                    onChanged: (v) => setModalState(() => walletId = v),
                   ),
-                  const SizedBox(height: 10),
-                ],
-                TextField(
-                  controller: noteCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Catatan (opsional)',
-                  ),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () async {
-                      final amount = AmountParser.parse(amountCtrl.text) ?? 0;
-                      if (amount <= 0) return;
-                      await ref
-                          .read(debtActionsProvider)
-                          .addPayment(
-                            debtSummary: item,
-                            amount: amount,
-                            paidAt: paidAt,
-                            walletId: affectWallet ? walletId : null,
-                            note: noteCtrl.text.trim(),
-                          );
-                      AppHaptics.medium(
-                        ref.read(settingsProvider).hapticsEnabled,
+                  const SizedBox(height: 8),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.calendar_today_rounded),
+                    title: const Text('Tanggal bayar'),
+                    trailing: Text(AppDateUtils.formatShortDate(paidAt)),
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: ctx,
+                        initialDate: paidAt,
+                        firstDate: DateTime(2000),
+                        lastDate: DateTime(2100),
                       );
-                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (picked != null) setModalState(() => paidAt = picked);
                     },
-                    child: const Text('Simpan Pembayaran'),
                   ),
-                ),
-              ],
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Catat ke dompet'),
+                    value: affectWallet,
+                    onChanged: wallets.isEmpty
+                        ? null
+                        : (v) => setModalState(() => affectWallet = v),
+                  ),
+                  if (affectWallet && wallets.isNotEmpty) ...[
+                    DropdownButtonFormField<int>(
+                      initialValue: walletId,
+                      decoration: const InputDecoration(labelText: 'Dompet'),
+                      items: [
+                        for (final wb in wallets)
+                          DropdownMenuItem(
+                            value: wb.wallet.id,
+                            child: Text(wb.wallet.name),
+                          ),
+                      ],
+                      onChanged: (v) => setModalState(() {
+                        walletId = v;
+                        pocketId = null;
+                      }),
+                    ),
+                    if (walletPockets.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<int?>(
+                        key: ValueKey('pay_pocket_${walletId}_$pocketId'),
+                        initialValue: pocketId,
+                        decoration: const InputDecoration(
+                          labelText: 'Pos Budget Saku (opsional)',
+                        ),
+                        items: [
+                          const DropdownMenuItem<int?>(
+                            value: null,
+                            child: Text('Saldo Bebas'),
+                          ),
+                          for (final p in walletPockets)
+                            DropdownMenuItem<int?>(
+                              value: p.pocket.id,
+                              child: Text(
+                                '${p.pocket.name} (${CurrencyFormatter.formatCompact(p.balance)})',
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) => setModalState(() => pocketId = v),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                  ],
+                  TextField(
+                    controller: noteCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Catatan (opsional)',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () async {
+                        final amount = AmountParser.parse(amountCtrl.text) ?? 0;
+                        if (amount <= 0) return;
+                        await ref
+                            .read(debtActionsProvider)
+                            .addPayment(
+                              debtSummary: item,
+                              amount: amount,
+                              paidAt: paidAt,
+                              walletId: affectWallet ? walletId : null,
+                              pocketId: affectWallet ? pocketId : null,
+                              note: noteCtrl.text.trim(),
+                            );
+                        AppHaptics.medium(
+                          ref.read(settingsProvider).hapticsEnabled,
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                      child: const Text('Simpan Pembayaran'),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
     amountCtrl.dispose();

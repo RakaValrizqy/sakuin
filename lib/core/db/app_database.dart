@@ -190,6 +190,7 @@ class People extends Table {
 @TableIndex(name: 'idx_debts_person_id', columns: {#personId})
 @TableIndex(name: 'idx_debts_status', columns: {#status})
 @TableIndex(name: 'idx_debts_wallet_id', columns: {#walletId})
+@TableIndex(name: 'idx_debts_pocket_id', columns: {#pocketId})
 class Debts extends Table {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get personId => integer().references(People, #id)();
@@ -199,12 +200,15 @@ class Debts extends Table {
   IntColumn get createdAt => integer()();
   IntColumn get dueDate => integer().nullable()(); // UTC epoch millis
   IntColumn get walletId => integer().nullable().references(Wallets, #id)();
+  IntColumn get pocketId =>
+      integer().nullable().references(WalletPockets, #id)();
   TextColumn get status =>
       text().withDefault(const Constant('open'))(); // open | settled
 }
 
 @TableIndex(name: 'idx_debt_payments_debt_id', columns: {#debtId})
 @TableIndex(name: 'idx_debt_payments_wallet_id', columns: {#walletId})
+@TableIndex(name: 'idx_debt_payments_pocket_id', columns: {#pocketId})
 class DebtPayments extends Table {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get debtId =>
@@ -212,6 +216,8 @@ class DebtPayments extends Table {
   IntColumn get amount => integer()();
   IntColumn get paidAt => integer()();
   IntColumn get walletId => integer().nullable().references(Wallets, #id)();
+  IntColumn get pocketId =>
+      integer().nullable().references(WalletPockets, #id)();
   TextColumn get note => text().withDefault(const Constant(''))();
 }
 
@@ -310,12 +316,14 @@ class DebtWithSummary {
     required this.person,
     required this.paidTotal,
     this.walletName,
+    this.pocketName,
   });
 
   final Debt debt;
   final Person person;
   final int paidTotal;
   final String? walletName;
+  final String? pocketName;
 
   int get remaining => (debt.principal - paidTotal).clamp(0, debt.principal);
   double get progress =>
@@ -380,6 +388,47 @@ class UnallocatedAuditEvent {
   }
 }
 
+/// Satu baris mutasi lengkap (buku besar) milik suatu dompet beserta saldo berjalan
+/// untuk memudahkan pengecekan transaksi mana yang membuat saldo tidak balance.
+class WalletLedgerEntry {
+  const WalletLedgerEntry({
+    required this.kind,
+    required this.title,
+    required this.subtitle,
+    required this.delta,
+    required this.timestamp,
+    this.runningBalanceAfter = 0,
+    this.pocketName,
+    this.transactionDetail,
+    this.debtId,
+  });
+
+  /// 'initial' | 'expense' | 'income' | 'transfer_out' | 'transfer_in' | 'debt' | 'debt_payment'
+  final String kind;
+  final String title;
+  final String subtitle;
+  final int delta;
+  final int timestamp;
+  final int runningBalanceAfter;
+  final String? pocketName;
+  final TransactionDetail? transactionDetail;
+  final int? debtId;
+
+  WalletLedgerEntry copyWith({int? runningBalanceAfter}) {
+    return WalletLedgerEntry(
+      kind: kind,
+      title: title,
+      subtitle: subtitle,
+      delta: delta,
+      timestamp: timestamp,
+      runningBalanceAfter: runningBalanceAfter ?? this.runningBalanceAfter,
+      pocketName: pocketName,
+      transactionDetail: transactionDetail,
+      debtId: debtId,
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Database
 // ---------------------------------------------------------------------------
@@ -424,7 +473,7 @@ class AppDatabase extends _$AppDatabase {
   /// dan tambahkan langkah migrasi non-destruktif di [migration.onUpgrade]
   /// agar update APK tanpa uninstall tetap mempertahankan seluruh data pengguna.
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -477,6 +526,16 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(merchantMemory);
         await customStatement(
           'CREATE INDEX IF NOT EXISTS idx_merchant_memory_rank ON merchant_memory (use_count, last_used_at)',
+        );
+      }
+      if (from < 5) {
+        await m.addColumn(debts, debts.pocketId);
+        await m.addColumn(debtPayments, debtPayments.pocketId);
+        await customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_debts_pocket_id ON debts (pocket_id)',
+        );
+        await customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_debt_payments_pocket_id ON debt_payments (pocket_id)',
         );
       }
     },
@@ -637,6 +696,8 @@ SELECT
   - COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.pocket_id = p.id AND t.type = 'expense'), 0)
   - COALESCE((SELECT SUM(t.amount + t.fee) FROM transactions t WHERE t.pocket_id = p.id AND t.type = 'transfer'), 0)
   + COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.to_pocket_id = p.id AND t.type = 'transfer'), 0)
+  + COALESCE((SELECT SUM(CASE WHEN d.direction = 'i_owe' THEN d.principal ELSE -d.principal END) FROM debts d WHERE d.pocket_id = p.id), 0)
+  + COALESCE((SELECT SUM(CASE WHEN d.direction = 'they_owe' THEN dp.amount ELSE -dp.amount END) FROM debt_payments dp INNER JOIN debts d ON d.id = dp.debt_id WHERE dp.pocket_id = p.id), 0)
   AS balance
 FROM wallet_pockets p
 ''';
@@ -663,14 +724,27 @@ FROM wallet_pockets p
     return customSelect(
       '$_pocketBalanceSql WHERE p.wallet_id = ? $archSql ORDER BY p.sort_order ASC, p.id ASC',
       variables: [Variable.withInt(walletId)],
-      readsFrom: {walletPockets, pocketAllocations, transactions},
+      readsFrom: {
+        walletPockets,
+        pocketAllocations,
+        transactions,
+        debts,
+        debtPayments,
+      },
     ).watch().map((rows) => rows.map(_mapPocketBalanceRow).toList());
   }
 
   Stream<List<PocketWithBalance>> watchAllActivePockets() {
     return customSelect(
       '$_pocketBalanceSql INNER JOIN wallets w ON w.id = p.wallet_id WHERE p.is_archived = 0 AND w.is_archived = 0 ORDER BY p.wallet_id ASC, p.sort_order ASC, p.id ASC',
-      readsFrom: {wallets, walletPockets, pocketAllocations, transactions},
+      readsFrom: {
+        wallets,
+        walletPockets,
+        pocketAllocations,
+        transactions,
+        debts,
+        debtPayments,
+      },
     ).watch().map((rows) => rows.map(_mapPocketBalanceRow).toList());
   }
 
@@ -1614,13 +1688,13 @@ FROM wallet_pockets p
       }
     }
 
-    // 4. Hutang/Piutang yang langsung memengaruhi saldo dompet ini
+    // 4. Hutang/Piutang yang langsung memengaruhi Saldo Bebas (pocket_id IS NULL)
     final debtRows = await customSelect(
       '''
       SELECT d.direction, d.principal, d.note, d.created_at, p.name AS person_name
       FROM debts d
       INNER JOIN people p ON p.id = d.person_id
-      WHERE d.wallet_id = ?
+      WHERE d.wallet_id = ? AND d.pocket_id IS NULL
       ORDER BY d.created_at ASC
       ''',
       variables: [Variable.withInt(walletId)],
@@ -1646,14 +1720,14 @@ FROM wallet_pockets p
       );
     }
 
-    // 5. Pembayaran cicilan / pelunasan hutang-piutang yang memakai dompet ini
+    // 5. Pembayaran cicilan / pelunasan hutang-piutang yang memakai Saldo Bebas (pocket_id IS NULL)
     final payRows = await customSelect(
       '''
       SELECT dp.amount, dp.paid_at, dp.note, d.direction, p.name AS person_name
       FROM debt_payments dp
       INNER JOIN debts d ON d.id = dp.debt_id
       INNER JOIN people p ON p.id = d.person_id
-      WHERE dp.wallet_id = ?
+      WHERE dp.wallet_id = ? AND dp.pocket_id IS NULL
       ORDER BY dp.paid_at ASC
       ''',
       variables: [Variable.withInt(walletId)],
@@ -1691,6 +1765,239 @@ FROM wallet_pockets p
     }
 
     // Kembalikan terbaru di atas agar penyebab paling baru langsung terlihat
+    return withRunning.reversed.toList();
+  }
+
+  /// Mutasi lengkap (buku besar) seluruh aktivitas yang mengubah total saldo sebuah dompet
+  /// lengkap dengan saldo berjalan (running balance) seperti mutasi rekening bank.
+  Future<List<WalletLedgerEntry>> getWalletFullLedger(int walletId) async {
+    final wallet = await (select(
+      wallets,
+    )..where((w) => w.id.equals(walletId))).getSingleOrNull();
+    if (wallet == null) return const [];
+
+    final entries = <WalletLedgerEntry>[];
+
+    // 1. Saldo awal dompet
+    if (wallet.initialBalance != 0) {
+      entries.add(
+        WalletLedgerEntry(
+          kind: 'initial',
+          title: 'Saldo Awal ${wallet.name}',
+          subtitle: 'Modal awal saat dompet dibuat',
+          delta: wallet.initialBalance,
+          timestamp: 0,
+        ),
+      );
+    }
+
+    // 2. Seluruh transaksi yang melibatkan dompet ini
+    final txRows = await customSelect(
+      '''
+      SELECT
+        t.id AS t_id, t.type AS t_type, t.amount AS t_amount, t.category_id AS t_category_id,
+        t.wallet_id AS t_wallet_id, t.to_wallet_id AS t_to_wallet_id,
+        t.pocket_id AS t_pocket_id, t.to_pocket_id AS t_to_pocket_id, t.fee AS t_fee,
+        t.note AS t_note, t.item_name AS t_item_name, t.merchant_name AS t_merchant_name,
+        t.split_group_id AS t_split_group_id, t.external_ref AS t_external_ref,
+        t.occurred_at AS t_occurred_at,
+        t.day_key AS t_day_key, t.created_at AS t_created_at, t.updated_at AS t_updated_at,
+        w.id AS w_id, w.name AS w_name, w.type AS w_type, w.icon AS w_icon,
+        w.color AS w_color, w.initial_balance AS w_initial_balance,
+        w.include_in_total AS w_include_in_total, w.is_archived AS w_is_archived,
+        w.sort_order AS w_sort_order,
+        tw.id AS tw_id, tw.name AS tw_name, tw.type AS tw_type, tw.icon AS tw_icon,
+        tw.color AS tw_color, tw.initial_balance AS tw_initial_balance,
+        tw.include_in_total AS tw_include_in_total, tw.is_archived AS tw_is_archived,
+        tw.sort_order AS tw_sort_order,
+        c.id AS c_id, c.name AS c_name, c.type AS c_type, c.icon AS c_icon,
+        c.color AS c_color, c.sort_order AS c_sort_order, c.is_archived AS c_is_archived,
+        pk.name AS pk_name,
+        tpk.name AS tpk_name
+      FROM transactions t
+      INNER JOIN wallets w ON w.id = t.wallet_id
+      LEFT JOIN wallets tw ON tw.id = t.to_wallet_id
+      LEFT JOIN categories c ON c.id = t.category_id
+      LEFT JOIN wallet_pockets pk ON pk.id = t.pocket_id
+      LEFT JOIN wallet_pockets tpk ON tpk.id = t.to_pocket_id
+      WHERE t.wallet_id = ? OR (t.type = 'transfer' AND t.to_wallet_id = ?)
+      ORDER BY t.occurred_at ASC, t.id ASC
+      ''',
+      variables: [Variable.withInt(walletId), Variable.withInt(walletId)],
+    ).get();
+
+    for (final row in txRows) {
+      final detail = _mapTransactionDetailRow(row);
+      final tx = detail.transaction;
+      if (tx.type == 'expense' && tx.walletId == walletId) {
+        final label = (tx.itemName != null && tx.itemName!.trim().isNotEmpty)
+            ? tx.itemName!.trim()
+            : (tx.merchantName != null && tx.merchantName!.trim().isNotEmpty
+                  ? tx.merchantName!.trim()
+                  : (detail.category?.name ?? 'Pengeluaran'));
+        final subParts = <String>[
+          if (tx.merchantName != null &&
+              tx.merchantName!.trim().isNotEmpty &&
+              tx.merchantName!.trim().toLowerCase() != label.toLowerCase())
+            tx.merchantName!.trim(),
+          if (detail.category != null) detail.category!.name,
+          if (tx.note.isNotEmpty) tx.note,
+        ];
+        entries.add(
+          WalletLedgerEntry(
+            kind: 'expense',
+            title: label,
+            subtitle: subParts.isEmpty ? 'Pengeluaran' : subParts.join(' • '),
+            delta: -tx.amount,
+            timestamp: tx.occurredAt,
+            pocketName: detail.pocketName,
+            transactionDetail: detail,
+          ),
+        );
+      } else if (tx.type == 'income' && tx.walletId == walletId) {
+        final label = (tx.itemName != null && tx.itemName!.trim().isNotEmpty)
+            ? tx.itemName!.trim()
+            : (detail.category?.name ?? 'Pemasukan');
+        final subParts = <String>[
+          if (tx.merchantName != null && tx.merchantName!.trim().isNotEmpty)
+            tx.merchantName!.trim(),
+          if (detail.category != null) detail.category!.name,
+          if (tx.note.isNotEmpty) tx.note,
+        ];
+        entries.add(
+          WalletLedgerEntry(
+            kind: 'income',
+            title: label,
+            subtitle: subParts.isEmpty ? 'Pemasukan' : subParts.join(' • '),
+            delta: tx.amount,
+            timestamp: tx.occurredAt,
+            pocketName: detail.pocketName,
+            transactionDetail: detail,
+          ),
+        );
+      } else if (tx.type == 'transfer') {
+        if (tx.walletId == walletId && tx.toWalletId == walletId) {
+          // Transfer intra-saku (jika ada fee)
+          if (tx.fee > 0) {
+            entries.add(
+              WalletLedgerEntry(
+                kind: 'transfer_out',
+                title: 'Biaya admin transfer internal',
+                subtitle: tx.note.isNotEmpty ? tx.note : 'Transfer antar pos',
+                delta: -tx.fee,
+                timestamp: tx.occurredAt,
+                pocketName: detail.pocketName,
+                transactionDetail: detail,
+              ),
+            );
+          }
+        } else if (tx.walletId == walletId) {
+          entries.add(
+            WalletLedgerEntry(
+              kind: 'transfer_out',
+              title: 'Transfer ke ${detail.toWallet?.name ?? "Dompet lain"}',
+              subtitle: tx.fee > 0
+                  ? 'Nominal ${tx.amount} + Admin ${tx.fee}${tx.note.isNotEmpty ? ' • ${tx.note}' : ''}'
+                  : (tx.note.isNotEmpty ? tx.note : 'Transfer keluar'),
+              delta: -(tx.amount + tx.fee),
+              timestamp: tx.occurredAt,
+              pocketName: detail.pocketName,
+              transactionDetail: detail,
+            ),
+          );
+        } else if (tx.toWalletId == walletId) {
+          entries.add(
+            WalletLedgerEntry(
+              kind: 'transfer_in',
+              title: 'Transfer dari ${detail.wallet.name}',
+              subtitle: tx.note.isNotEmpty ? tx.note : 'Transfer masuk',
+              delta: tx.amount,
+              timestamp: tx.occurredAt,
+              pocketName: detail.toPocketName,
+              transactionDetail: detail,
+            ),
+          );
+        }
+      }
+    }
+
+    // 3. Hutang/Piutang yang memengaruhi saldo dompet ini
+    final debtRows = await customSelect(
+      '''
+      SELECT d.id AS d_id, d.direction, d.principal, d.note, d.created_at,
+             p.name AS person_name, pk.name AS pk_name
+      FROM debts d
+      INNER JOIN people p ON p.id = d.person_id
+      LEFT JOIN wallet_pockets pk ON pk.id = d.pocket_id
+      WHERE d.wallet_id = ?
+      ORDER BY d.created_at ASC
+      ''',
+      variables: [Variable.withInt(walletId)],
+    ).get();
+    for (final r in debtRows) {
+      final isIOwe = r.read<String>('direction') == 'i_owe';
+      final principal = r.read<int>('principal');
+      final person = r.read<String>('person_name');
+      final note = r.read<String>('note');
+      entries.add(
+        WalletLedgerEntry(
+          kind: 'debt',
+          title: isIOwe ? 'Pinjaman dari $person' : 'Piutang ke $person',
+          subtitle: note.isNotEmpty
+              ? note
+              : (isIOwe ? 'Hutang masuk dompet' : 'Talangan / pinjaman keluar'),
+          delta: isIOwe ? principal : -principal,
+          timestamp: r.read<int>('created_at'),
+          pocketName: r.readNullable<String>('pk_name'),
+          debtId: r.read<int>('d_id'),
+        ),
+      );
+    }
+
+    // 4. Pembayaran / pelunasan hutang-piutang yang memakai dompet ini
+    final payRows = await customSelect(
+      '''
+      SELECT dp.debt_id AS d_id, dp.amount, dp.paid_at, dp.note,
+             d.direction, p.name AS person_name, pk.name AS pk_name
+      FROM debt_payments dp
+      INNER JOIN debts d ON d.id = dp.debt_id
+      INNER JOIN people p ON p.id = d.person_id
+      LEFT JOIN wallet_pockets pk ON pk.id = dp.pocket_id
+      WHERE dp.wallet_id = ?
+      ORDER BY dp.paid_at ASC
+      ''',
+      variables: [Variable.withInt(walletId)],
+    ).get();
+    for (final r in payRows) {
+      final isTheyOwe = r.read<String>('direction') == 'they_owe';
+      final amt = r.read<int>('amount');
+      final person = r.read<String>('person_name');
+      final note = r.read<String>('note');
+      entries.add(
+        WalletLedgerEntry(
+          kind: 'debt_payment',
+          title: isTheyOwe
+              ? 'Pelunasan dari $person'
+              : 'Bayar hutang ke $person',
+          subtitle: note.isNotEmpty
+              ? note
+              : (isTheyOwe ? 'Pelunasan piutang' : 'Cicilan hutang'),
+          delta: isTheyOwe ? amt : -amt,
+          timestamp: r.read<int>('paid_at'),
+          pocketName: r.readNullable<String>('pk_name'),
+          debtId: r.read<int>('d_id'),
+        ),
+      );
+    }
+
+    entries.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    var running = 0;
+    final withRunning = <WalletLedgerEntry>[];
+    for (final e in entries) {
+      running += e.delta;
+      withRunning.add(e.copyWith(runningBalanceAfter: running));
+    }
+
     return withRunning.reversed.toList();
   }
 
@@ -2239,13 +2546,16 @@ FROM wallet_pockets p
       SELECT
         d.id AS d_id, d.person_id AS d_person_id, d.direction AS d_direction,
         d.principal AS d_principal, d.note AS d_note, d.created_at AS d_created_at,
-        d.due_date AS d_due_date, d.wallet_id AS d_wallet_id, d.status AS d_status,
+        d.due_date AS d_due_date, d.wallet_id AS d_wallet_id, d.pocket_id AS d_pocket_id,
+        d.status AS d_status,
         p.id AS p_id, p.name AS p_name, p.phone AS p_phone, p.note AS p_note,
         w.name AS w_name,
+        pk.name AS pk_name,
         COALESCE((SELECT SUM(dp.amount) FROM debt_payments dp WHERE dp.debt_id = d.id), 0) AS paid_total
       FROM debts d
       INNER JOIN people p ON p.id = d.person_id
       LEFT JOIN wallets w ON w.id = d.wallet_id
+      LEFT JOIN wallet_pockets pk ON pk.id = d.pocket_id
       $whereSql
       ORDER BY
         CASE WHEN d.status = 'open' THEN 0 ELSE 1 END ASC,
@@ -2253,7 +2563,7 @@ FROM wallet_pockets p
         d.created_at DESC
       ''',
       variables: vars,
-      readsFrom: {debts, debtPayments, people, wallets},
+      readsFrom: {debts, debtPayments, people, wallets, walletPockets},
     ).watch().map(
       (rows) => rows
           .map(
@@ -2267,6 +2577,7 @@ FROM wallet_pockets p
                 createdAt: r.read<int>('d_created_at'),
                 dueDate: r.readNullable<int>('d_due_date'),
                 walletId: r.readNullable<int>('d_wallet_id'),
+                pocketId: r.readNullable<int>('d_pocket_id'),
                 status: r.read<String>('d_status'),
               ),
               person: Person(
@@ -2277,6 +2588,7 @@ FROM wallet_pockets p
               ),
               paidTotal: r.read<int>('paid_total'),
               walletName: r.readNullable<String>('w_name'),
+              pocketName: r.readNullable<String>('pk_name'),
             ),
           )
           .toList(),
@@ -2330,6 +2642,7 @@ FROM wallet_pockets p
     required int amount,
     required DateTime paidAt,
     int? walletId,
+    int? pocketId,
     String note = '',
   }) async {
     return transaction(() async {
@@ -2339,6 +2652,7 @@ FROM wallet_pockets p
           amount: amount,
           paidAt: paidAt.toUtc().millisecondsSinceEpoch,
           walletId: Value(walletId),
+          pocketId: Value(pocketId),
           note: Value(note.trim()),
         ),
       );

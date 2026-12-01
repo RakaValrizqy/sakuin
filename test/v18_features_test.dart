@@ -305,6 +305,51 @@ void main() {
         );
         expect(await db.getWalletUnallocatedBalance(bniId), 0);
         expect((await db.getWalletWithBalance(bniId))?.balance, 235051);
+
+        // Hutang/Piutang dengan Pos Budget (v1.9.0): memotong Pos Uang Harian (bukan Saldo Bebas!)
+        final friend = await db.findOrCreatePerson('Dina');
+        final debtId = await db
+            .into(db.debts)
+            .insert(
+              DebtsCompanion.insert(
+                personId: friend.id,
+                direction: 'they_owe',
+                principal: 35051,
+                note: const Value('Talangan makan'),
+                createdAt: DateTime(
+                  2026,
+                  12,
+                  1,
+                  10,
+                  0,
+                ).toUtc().millisecondsSinceEpoch,
+                walletId: Value(bniId),
+                pocketId: Value(bniHarianId),
+              ),
+            );
+        expect((await db.getWalletWithBalance(bniId))?.balance, 200000);
+        expect(await db.getWalletUnallocatedBalance(bniId), 0);
+        var bniPockets = await db.getPocketsForWallet(bniId);
+        expect(bniPockets.first.balance, 200000);
+
+        // Bayar piutang kembali ke Pos Uang Harian -> saldo dompet & pos kembali 235.051
+        await db.addDebtPayment(
+          debtId: debtId,
+          amount: 35051,
+          paidAt: DateTime(2026, 12, 1, 11, 0),
+          walletId: bniId,
+          pocketId: bniHarianId,
+        );
+        expect((await db.getWalletWithBalance(bniId))?.balance, 235051);
+        bniPockets = await db.getPocketsForWallet(bniId);
+        expect(bniPockets.first.balance, 235051);
+
+        // Buku Besar / Mutasi Lengkap per dompet: saldo berjalan terakhir HARUS persis sama dengan saldo dompet
+        final ledger = await db.getWalletFullLedger(bniId);
+        expect(ledger.isNotEmpty, isTrue);
+        expect(ledger.first.runningBalanceAfter, 235051);
+        expect(ledger.any((e) => e.kind == 'debt'), isTrue);
+        expect(ledger.any((e) => e.kind == 'debt_payment'), isTrue);
       },
     );
   });
@@ -414,6 +459,7 @@ void main() {
           createdAt: 0,
           dueDate: null,
           walletId: 1,
+          pocketId: null,
           status: 'open',
         ),
         person: person,
@@ -429,6 +475,7 @@ void main() {
           createdAt: 0,
           dueDate: null,
           walletId: 1,
+          pocketId: null,
           status: 'open',
         ),
         person: person,

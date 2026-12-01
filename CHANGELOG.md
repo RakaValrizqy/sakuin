@@ -1,5 +1,10 @@
 # Catatan Rilis Sakuin
 
+## v1.9.0
+### Apa yang Baru
+- **Pilihan Pos Budget Saat Catat Hutang, Piutang, Cicilan, & Split Bill:** Saat mencatat **Hutang / Piutang** atau **Catat Cicilan** dengan opsi *Catat ke dompet* aktif, kini tersedia pilihan **Pos Budget Saku (opsional)** sehingga talangan/pinjaman langsung memotong atau mengisi pos budget terkait tanpa membuat *Saldo Bebas* minus! Porsi talangan teman pada **Split Bill** juga otomatis terhubung ke pos budget yang dipilih.
+- **Mutasi Lengkap per Dompet & Saldo Berjalan (*Cek Unbalance*):** Layar baru **Mutasi & Saldo Berjalan** yang bisa dibuka langsung dari **Detail Dompet** (maupun dari strip **Filter Dompet 1 Ketuk** di layar **Transaksi**). Menampilkan seluruh transaksi, transfer, dan hutang/piutang di dompet tersebut lengkap dengan **Saldo Berjalan** di setiap baris, pencarian nominal/nama, filter tipe & *Tanpa Pos*, serta ketuk langsung untuk edit agar sangat mudah mencocokkan mutasi dengan rekening bank asli.
+
 ## v1.8.2
 ### Apa yang Baru
 - **Lacak Saldo Bebas (Audit Selisih Saku):** Di halaman **Detail Saku**, ketuk baris **Saldo Bebas** (atau tombol **Lacak Penyebab Selisih** saat Saldo Bebas minus) untuk melihat seluruh riwayat mutasi yang memengaruhi Saldo Bebas secara kronologis (transaksi tanpa Pos Budget, alokasi manual, saldo awal, dan hutang/piutang) lengkap dengan saldo berjalan, penanda **`Cocok selisih!`** otomatis, tombol 1 ketuk **`Pindah ke Pos`** langsung di tiap transaksi, serta tombol **`Tutup Selisih dari Pos...`** untuk merapikan Saldo Bebas kembali ke Rp 0.
