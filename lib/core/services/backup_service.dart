@@ -211,6 +211,9 @@ class BackupService {
         await _db.delete(_db.pocketAllocations).go();
         await _db.delete(_db.walletPockets).go();
         await _db.delete(_db.categories).go();
+        await (_db.update(_db.importedQrisDrafts)).write(
+          const ImportedQrisDraftsCompanion(suggestedWalletId: Value(null)),
+        );
         await _db.delete(_db.wallets).go();
 
         for (final row in walletRows) {

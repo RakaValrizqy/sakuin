@@ -5,6 +5,7 @@ import 'package:sakuin/core/db/db_provider.dart';
 import 'package:sakuin/core/services/notification_service.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
+import 'package:sakuin/features/transaction/transaction_providers.dart';
 import 'package:share_plus/share_plus.dart';
 
 final allDebtsProvider = StreamProvider<List<DebtWithSummary>>((ref) {
@@ -34,6 +35,13 @@ final debtPaymentsProvider = StreamProvider.family<List<DebtPayment>, int>((
         ..orderBy([(dp) => OrderingTerm.desc(dp.paidAt)]))
       .watch();
 });
+
+final debtPaymentDetailsProvider =
+    StreamProvider.family<List<DebtPaymentDetail>, int>((ref, debtId) {
+      return ref
+          .watch(appDatabaseProvider)
+          .watchDebtPaymentsWithDetails(debtId);
+    });
 
 class DebtTotals {
   const DebtTotals({required this.iOweTotal, required this.theyOweTotal});
@@ -71,6 +79,10 @@ class DebtActions {
   AppDatabase get _db => _ref.read(appDatabaseProvider);
   NotificationService get _notif => _ref.read(notificationServiceProvider);
 
+  void _bumpRevision() {
+    _ref.read(transactionRevisionProvider.notifier).state++;
+  }
+
   Future<int> saveDebt({
     int? existingId,
     required String personName,
@@ -102,6 +114,7 @@ class DebtActions {
         ),
       );
       debtId = existingId;
+      await _db.recalculateDebtStatus(debtId);
     } else {
       debtId = await _db
           .into(_db.debts)
@@ -119,6 +132,8 @@ class DebtActions {
           );
     }
 
+    _bumpRevision();
+
     await _notif.scheduleDebtReminder(
       debtId: debtId,
       personName: person.name,
@@ -129,22 +144,57 @@ class DebtActions {
     return debtId;
   }
 
-  Future<void> addPayment({
+  Future<int> addPayment({
     required DebtWithSummary debtSummary,
     required int amount,
     required DateTime paidAt,
     int? walletId,
     int? pocketId,
+    bool recordAsExpense = false,
+    int? categoryId,
+    String? itemName,
     String note = '',
   }) async {
-    await _db.addDebtPayment(
-      debtId: debtSummary.debt.id,
-      amount: amount,
-      paidAt: paidAt,
-      walletId: walletId,
-      pocketId: walletId == null ? null : pocketId,
-      note: note,
-    );
+    late int paymentId;
+    final canRecordExpense =
+        recordAsExpense &&
+        debtSummary.debt.direction == 'i_owe' &&
+        walletId != null;
+
+    if (canRecordExpense) {
+      final defaultItem = itemName != null && itemName.trim().isNotEmpty
+          ? itemName.trim()
+          : (debtSummary.debt.note.trim().isNotEmpty
+                ? debtSummary.debt.note.trim()
+                : 'Bayar hutang ${debtSummary.person.name}');
+      final effectiveCatId =
+          categoryId ?? await _db.findCategoryIdByName('Lainnya', 'expense');
+      paymentId = await _db.addDebtPaymentAsExpense(
+        debtId: debtSummary.debt.id,
+        amount: amount,
+        paidAt: paidAt,
+        walletId: walletId,
+        pocketId: pocketId,
+        categoryId: effectiveCatId,
+        itemName: defaultItem,
+        merchantName: debtSummary.person.name,
+        note: note.trim().isNotEmpty
+            ? note.trim()
+            : 'Pelunasan hutang ke ${debtSummary.person.name}',
+      );
+    } else {
+      paymentId = await _db.addDebtPayment(
+        debtId: debtSummary.debt.id,
+        amount: amount,
+        paidAt: paidAt,
+        walletId: walletId,
+        pocketId: walletId == null ? null : pocketId,
+        note: note,
+      );
+    }
+
+    _bumpRevision();
+
     final newRemaining = (debtSummary.remaining - amount).clamp(
       0,
       debtSummary.debt.principal,
@@ -161,14 +211,25 @@ class DebtActions {
             .toLocal(),
       );
     }
+    return paymentId;
+  }
+
+  /// Lepaskan tautan dompet langsung pada pembayaran lama agar breakdown ke transaksi
+  /// biasa / pecah item tidak memotong saldo dompet dua kali.
+  Future<int> clearDirectWalletLinksOnDebtPayments(int debtId) async {
+    final count = await _db.clearDirectWalletLinksOnDebtPayments(debtId);
+    if (count > 0) _bumpRevision();
+    return count;
   }
 
   Future<void> deletePayment(int paymentId, int debtId) async {
     await _db.deleteDebtPayment(paymentId, debtId);
+    _bumpRevision();
   }
 
   Future<void> deleteDebt(int debtId) async {
-    await (_db.delete(_db.debts)..where((d) => d.id.equals(debtId))).go();
+    await _db.deleteDebtWithLinkedTransactions(debtId);
+    _bumpRevision();
     await _notif.cancelDebtReminder(debtId);
   }
 

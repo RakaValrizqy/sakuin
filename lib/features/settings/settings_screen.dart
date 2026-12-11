@@ -552,51 +552,110 @@ class SettingsScreen extends ConsumerWidget {
     bool hasKey,
   ) async {
     final controller = TextEditingController();
+    var testing = false;
+    String? testStatus;
+    var testOk = false;
+
     final saved = await showDialog<String?>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Gemini API Key (Opsional)'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Tanpa API key, Scan Struk tetap berjalan 100% offline dengan Google ML Kit.\n\n'
-                'Jika ingin hasil pecah item & deteksi diskon/PPN jauh lebih akurat:\n'
-                '1. Buka aistudio.google.com/apikey dengan akun Google.\n'
-                '2. Klik "Create API key" (gratis).\n'
-                '3. Salin API key lalu tempel di bawah (tersimpan terenkripsi lokal di HP).',
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: hasKey
-                      ? 'Tempel API key baru untuk mengganti'
-                      : 'AIza...',
-                  hintText: 'AIza...',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Gemini API Key (Opsional)'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Tanpa API key, Scan Struk tetap berjalan 100% offline dengan Google ML Kit.\n\n'
+                  'Jika ingin hasil pecah item & deteksi diskon/PPN jauh lebih akurat:\n'
+                  '1. Buka aistudio.google.com/apikey dengan akun Google.\n'
+                  '2. Klik "Create API key" (gratis).\n'
+                  '3. Salin API key lalu tempel di bawah (tersimpan terenkripsi lokal di HP).',
                 ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          if (hasKey)
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, '__DELETE__'),
-              child: const Text('Hapus Key'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: controller,
+                  obscureText: true,
+                  decoration: InputDecoration(
+                    labelText: hasKey
+                        ? 'Tempel API key baru untuk mengganti'
+                        : 'AIza...',
+                    hintText: 'AIza...',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: testing
+                      ? null
+                      : () async {
+                          final svc = ref.read(receiptScannerServiceProvider);
+                          final candidate = controller.text.trim().isNotEmpty
+                              ? controller.text.trim()
+                              : (await svc.getGeminiApiKey() ?? '');
+                          if (candidate.isEmpty) {
+                            setDialogState(() {
+                              testOk = false;
+                              testStatus =
+                                  'Tempel API key terlebih dahulu untuk diuji.';
+                            });
+                            return;
+                          }
+                          setDialogState(() {
+                            testing = true;
+                            testStatus = 'Menguji koneksi ke Gemini...';
+                            testOk = false;
+                          });
+                          final err = await svc.testGeminiApiKey(candidate);
+                          if (!ctx.mounted) return;
+                          setDialogState(() {
+                            testing = false;
+                            testOk = err == null;
+                            testStatus = err == null
+                                ? 'Koneksi Gemini berhasil! Siap dipakai untuk Scan Struk.'
+                                : 'Gagal: $err';
+                          });
+                        },
+                  icon: testing
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.network_check_rounded, size: 18),
+                  label: Text(testing ? 'Menguji...' : 'Uji Koneksi Gemini'),
+                ),
+                if (testStatus != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    testStatus!,
+                    style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                      color: testOk
+                          ? Colors.green
+                          : Theme.of(ctx).colorScheme.error,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
             ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('Simpan'),
-          ),
-        ],
+          actions: [
+            if (hasKey)
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, '__DELETE__'),
+                child: const Text('Hapus Key'),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
       ),
     );
     controller.dispose();

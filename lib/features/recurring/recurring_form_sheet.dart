@@ -113,7 +113,8 @@ class _RecurringFormSheetState extends ConsumerState<RecurringFormSheet> {
             : ref.watch(incomeCategoriesProvider).valueOrNull) ??
         const [];
 
-    if (_walletId == null && wallets.isNotEmpty) {
+    if ((_walletId == null || !wallets.any((w) => w.wallet.id == _walletId)) &&
+        wallets.isNotEmpty) {
       _walletId = wallets.first.wallet.id;
     }
     if ((_categoryId == null || !categories.any((c) => c.id == _categoryId)) &&
@@ -183,6 +184,7 @@ class _RecurringFormSheetState extends ConsumerState<RecurringFormSheet> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<int>(
+              key: ValueKey('rec_cat_${_type}_$_categoryId'),
               initialValue: _categoryId,
               decoration: const InputDecoration(labelText: 'Kategori'),
               items: [
@@ -193,6 +195,7 @@ class _RecurringFormSheetState extends ConsumerState<RecurringFormSheet> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<int>(
+              key: ValueKey('rec_wallet_$_walletId'),
               initialValue: _walletId,
               decoration: const InputDecoration(labelText: 'Dompet'),
               items: [

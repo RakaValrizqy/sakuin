@@ -28,6 +28,7 @@ Future<bool?> showTransactionFormSheet(
   ItemMemoryData? prefillItem,
   QuickParsedTransaction? prefillParsed,
   String initialType = 'expense',
+  String? externalRef,
 }) {
   return showModalBottomSheet<bool>(
     context: context,
@@ -42,6 +43,7 @@ Future<bool?> showTransactionFormSheet(
         prefillItem: prefillItem,
         prefillParsed: prefillParsed,
         initialType: initialType,
+        externalRef: externalRef,
       ),
     ),
   );
@@ -55,6 +57,7 @@ class TransactionFormSheet extends ConsumerStatefulWidget {
     this.prefillItem,
     this.prefillParsed,
     this.initialType = 'expense',
+    this.externalRef,
   });
 
   final TransactionDetail? existing;
@@ -62,6 +65,7 @@ class TransactionFormSheet extends ConsumerStatefulWidget {
   final ItemMemoryData? prefillItem;
   final QuickParsedTransaction? prefillParsed;
   final String initialType;
+  final String? externalRef;
 
   @override
   ConsumerState<TransactionFormSheet> createState() =>
@@ -449,6 +453,7 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
           note: _noteCtrl.text.trim(),
           itemName: _type == 'transfer' ? null : _itemCtrl.text.trim(),
           merchantName: _type == 'transfer' ? null : _merchantCtrl.text.trim(),
+          externalRef: widget.externalRef,
           occurredAt: _occurredAt,
         );
 

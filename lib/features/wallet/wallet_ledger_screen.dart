@@ -79,13 +79,13 @@ class _WalletLedgerScreenState extends ConsumerState<WalletLedgerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(transactionRevisionProvider, (_, _) => _load());
     final wallets =
         ref.watch(allWalletsWithBalancesProvider).valueOrNull ?? const [];
     final wb = wallets.where((w) => w.wallet.id == widget.walletId).firstOrNull;
     final pockets =
         ref.watch(walletPocketsProvider(widget.walletId)).valueOrNull ??
         const [];
-    ref.watch(transactionRevisionProvider);
 
     final hasPockets = pockets.isNotEmpty;
     final currentBalance = wb?.balance ?? 0;

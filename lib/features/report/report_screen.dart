@@ -15,6 +15,7 @@ import 'package:sakuin/features/report/report_providers.dart';
 import 'package:sakuin/features/report/widgets/donut_chart.dart';
 import 'package:sakuin/features/report/widgets/spending_heatmap_card.dart';
 import 'package:sakuin/features/report/widgets/trend_chart.dart';
+import 'package:sakuin/features/transaction/transaction_form_sheet.dart';
 import 'package:sakuin/features/transaction/widgets/transaction_tile.dart';
 import 'package:sakuin/features/wallet/pocket_group_detail_screen.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
@@ -56,8 +57,8 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   ) async {
     setState(() => _selectedCategoryId = category.categoryId);
     final db = ref.read(appDatabaseProvider);
-    final txs = await db.fetchTransactionsPage(
-      limit: 100,
+    var txs = await db.fetchTransactionsPage(
+      limit: 200,
       startDayKey: period.startDayKey,
       endDayKey: period.endDayKey,
       type: type,
@@ -68,63 +69,206 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.65,
-        maxChildSize: 0.9,
-        builder: (ctx, scrollCtrl) => Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-              child: Row(
-                children: [
-                  CategoryIconBadge(
-                    iconKey: category.icon,
-                    colorValue: category.color,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          category.categoryName,
-                          style: Theme.of(ctx).textTheme.titleLarge,
-                        ),
-                        Text(
-                          '${category.count} transaksi • ${period.label}',
-                          style: Theme.of(ctx).textTheme.bodySmall,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final tt = Theme.of(ctx).textTheme;
+          final cs = Theme.of(ctx).colorScheme;
+          final totalShown = txs.fold<int>(
+            0,
+            (sum, d) => sum + d.transaction.amount,
+          );
+          final effectiveTotal = totalShown > 0 ? totalShown : category.total;
+          final txCount = txs.isNotEmpty ? txs.length : category.count;
+          final avgPerTx = txCount > 0 ? effectiveTotal ~/ txCount : 0;
+
+          // Kelompokkan transaksi per tanggal (dayKey) agar tanggal & subtotal harian jelas
+          final grouped = <int, List<TransactionDetail>>{};
+          for (final d in txs) {
+            grouped.putIfAbsent(d.transaction.dayKey, () => []).add(d);
+          }
+          final dayKeys = grouped.keys.toList()..sort((a, b) => b.compareTo(a));
+
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.72,
+            maxChildSize: 0.92,
+            builder: (ctx, scrollCtrl) => Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          CategoryIconBadge(
+                            iconKey: category.icon,
+                            colorValue: category.color,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  category.categoryName,
+                                  style: tt.titleLarge,
+                                ),
+                                Text(
+                                  '$txCount transaksi • ${period.label}',
+                                  style: tt.bodySmall?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          AmountText(
+                            amount: effectiveTotal,
+                            type: type,
+                            style: tt.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (txCount > 1) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerHighest.withValues(
+                              alpha: 0.55,
+                            ),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Rata-rata per transaksi',
+                                style: tt.bodySmall?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                              Text(
+                                CurrencyFormatter.format(avgPerTx),
+                                style: tt.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
-                    ),
+                    ],
                   ),
-                  AmountText(
-                    amount: category.total,
-                    type: type,
-                    style: Theme.of(ctx).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ],
-              ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: txs.isEmpty
+                      ? const Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(24),
+                            child: Text(
+                              'Termasuk biaya admin transfer (lihat daftar transaksi)',
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          controller: scrollCtrl,
+                          padding: const EdgeInsets.only(bottom: 24),
+                          itemCount: dayKeys.length,
+                          itemBuilder: (_, dayIdx) {
+                            final dayKey = dayKeys[dayIdx];
+                            final dayItems = grouped[dayKey]!;
+                            final dayDate = AppDateUtils.fromDayKey(dayKey);
+                            final daySubtotal = dayItems.fold<int>(
+                              0,
+                              (sum, d) => sum + d.transaction.amount,
+                            );
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  width: double.infinity,
+                                  color: cs.surfaceContainerHighest.withValues(
+                                    alpha: 0.45,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 8,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.calendar_today_rounded,
+                                        size: 14,
+                                        color: cs.onSurfaceVariant,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          AppDateUtils.formatDayDate(dayDate),
+                                          style: tt.labelMedium?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                            color: cs.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ),
+                                      AmountText(
+                                        amount: daySubtotal,
+                                        type: type,
+                                        signed: true,
+                                        style: tt.labelMedium?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                for (var i = 0; i < dayItems.length; i++) ...[
+                                  if (i > 0)
+                                    const Divider(height: 1, indent: 16),
+                                  TransactionTile(
+                                    detail: dayItems[i],
+                                    enableSwipe: false,
+                                    showDate: true,
+                                    onTap: () async {
+                                      final edited =
+                                          await showTransactionFormSheet(
+                                            ctx,
+                                            existing: dayItems[i],
+                                          );
+                                      if (edited == true) {
+                                        final refreshed = await db
+                                            .fetchTransactionsPage(
+                                              limit: 200,
+                                              startDayKey: period.startDayKey,
+                                              endDayKey: period.endDayKey,
+                                              type: type,
+                                              categoryId: category.categoryId,
+                                            );
+                                        if (ctx.mounted) {
+                                          setModalState(() => txs = refreshed);
+                                        }
+                                      }
+                                    },
+                                  ),
+                                ],
+                              ],
+                            );
+                          },
+                        ),
+                ),
+              ],
             ),
-            const Divider(height: 1),
-            Expanded(
-              child: txs.isEmpty
-                  ? const Center(
-                      child: Text(
-                        'Termasuk biaya admin transfer (lihat daftar transaksi)',
-                      ),
-                    )
-                  : ListView.separated(
-                      controller: scrollCtrl,
-                      itemCount: txs.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (_, idx) =>
-                          TransactionTile(detail: txs[idx], enableSwipe: false),
-                    ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

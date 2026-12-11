@@ -11,6 +11,7 @@ import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
 import 'package:sakuin/core/widgets/category_icon.dart';
 import 'package:sakuin/features/transaction/transaction_form_sheet.dart';
+import 'package:sakuin/features/transaction/transaction_providers.dart';
 import 'package:sakuin/features/wallet/income_allocation_sheet.dart';
 import 'package:sakuin/features/wallet/pocket_sheets.dart';
 import 'package:sakuin/features/wallet/transfer_sheet.dart';
@@ -125,6 +126,7 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(transactionRevisionProvider, (_, _) => _loadData());
     final wallets =
         ref.watch(allWalletsWithBalancesProvider).valueOrNull ?? const [];
     final wb = wallets.where((e) => e.wallet.id == widget.walletId).firstOrNull;

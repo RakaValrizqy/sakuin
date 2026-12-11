@@ -352,6 +352,23 @@ class PersonDebtSummary {
   int get netTheyOwe => theyOweRemaining - iOweRemaining;
 }
 
+class DebtPaymentDetail {
+  const DebtPaymentDetail({
+    required this.payment,
+    this.walletName,
+    this.pocketName,
+    this.linkedTxCount = 0,
+  });
+
+  final DebtPayment payment;
+  final String? walletName;
+  final String? pocketName;
+  final int linkedTxCount;
+
+  bool get recordedAsTransaction => linkedTxCount > 0;
+  bool get affectsWallet => payment.walletId != null || linkedTxCount > 0;
+}
+
 class UnallocatedAuditEvent {
   const UnallocatedAuditEvent({
     required this.kind,
@@ -846,13 +863,23 @@ FROM wallet_pockets p
         );
       }
 
-      final txRefRow = await customSelect(
-        'SELECT COUNT(*) AS cnt FROM transactions WHERE pocket_id = ? OR to_pocket_id = ?',
-        variables: [Variable.withInt(pocketId), Variable.withInt(pocketId)],
+      final refRow = await customSelect(
+        '''
+        SELECT
+          (SELECT COUNT(*) FROM transactions WHERE pocket_id = ? OR to_pocket_id = ?) +
+          (SELECT COUNT(*) FROM debts WHERE pocket_id = ?) +
+          (SELECT COUNT(*) FROM debt_payments WHERE pocket_id = ?) AS cnt
+        ''',
+        variables: [
+          Variable.withInt(pocketId),
+          Variable.withInt(pocketId),
+          Variable.withInt(pocketId),
+          Variable.withInt(pocketId),
+        ],
       ).getSingle();
-      final txRefs = txRefRow.read<int>('cnt');
+      final totalRefs = refRow.read<int>('cnt');
 
-      if (txRefs == 0) {
+      if (totalRefs == 0) {
         await (delete(pocketAllocations)..where(
               (pa) =>
                   pa.fromPocketId.equals(pocketId) |
@@ -862,12 +889,71 @@ FROM wallet_pockets p
         await (update(itemMemory)
               ..where((m) => m.lastPocketId.equals(pocketId)))
             .write(const ItemMemoryCompanion(lastPocketId: Value(null)));
+        await (update(merchantMemory)
+              ..where((m) => m.lastPocketId.equals(pocketId)))
+            .write(const MerchantMemoryCompanion(lastPocketId: Value(null)));
         await (delete(walletPockets)..where((p) => p.id.equals(pocketId))).go();
         return true;
       }
 
       await (update(walletPockets)..where((p) => p.id.equals(pocketId))).write(
         const WalletPocketsCompanion(isArchived: Value(true)),
+      );
+      return false;
+    });
+  }
+
+  /// Hapus dompet permanen jika tidak punya referensi riwayat, atau arsipkan.
+  /// Membersihkan referensi memori & draf QRIS agar tidak memicu error Foreign Key.
+  Future<bool> deleteOrArchiveWalletSafe(int walletId) async {
+    return transaction(() async {
+      final refs = await countWalletReferences(walletId);
+      if (refs == 0) {
+        final pocketRows = await (select(
+          walletPockets,
+        )..where((p) => p.walletId.equals(walletId))).get();
+        final pocketIds = pocketRows.map((p) => p.id).toList();
+
+        await (update(
+          itemMemory,
+        )..where((m) => m.lastWalletId.equals(walletId))).write(
+          const ItemMemoryCompanion(
+            lastWalletId: Value(null),
+            lastPocketId: Value(null),
+          ),
+        );
+        await (update(
+          merchantMemory,
+        )..where((m) => m.lastWalletId.equals(walletId))).write(
+          const MerchantMemoryCompanion(
+            lastWalletId: Value(null),
+            lastPocketId: Value(null),
+          ),
+        );
+        if (pocketIds.isNotEmpty) {
+          await (update(itemMemory)
+                ..where((m) => m.lastPocketId.isIn(pocketIds)))
+              .write(const ItemMemoryCompanion(lastPocketId: Value(null)));
+          await (update(merchantMemory)
+                ..where((m) => m.lastPocketId.isIn(pocketIds)))
+              .write(const MerchantMemoryCompanion(lastPocketId: Value(null)));
+        }
+        await (update(
+          importedQrisDrafts,
+        )..where((q) => q.suggestedWalletId.equals(walletId))).write(
+          const ImportedQrisDraftsCompanion(suggestedWalletId: Value(null)),
+        );
+        await (delete(
+          pocketAllocations,
+        )..where((pa) => pa.walletId.equals(walletId))).go();
+        await (delete(
+          walletPockets,
+        )..where((p) => p.walletId.equals(walletId))).go();
+        await (delete(wallets)..where((w) => w.id.equals(walletId))).go();
+        return true;
+      }
+      await (update(wallets)..where((w) => w.id.equals(walletId))).write(
+        const WalletsCompanion(isArchived: Value(true)),
       );
       return false;
     });
@@ -2636,6 +2722,64 @@ FROM wallet_pockets p
     );
   }
 
+  /// Pantau riwayat pembayaran suatu hutang beserta nama dompet/pos & info transaksi terkait.
+  Stream<List<DebtPaymentDetail>> watchDebtPaymentsWithDetails(int debtId) {
+    return customSelect(
+      '''
+      SELECT
+        dp.id AS dp_id,
+        dp.debt_id AS dp_debt_id,
+        dp.amount AS dp_amount,
+        dp.paid_at AS dp_paid_at,
+        dp.wallet_id AS dp_wallet_id,
+        dp.pocket_id AS dp_pocket_id,
+        dp.note AS dp_note,
+        COALESCE(
+          w.name,
+          (SELECT w2.name FROM transactions t
+           INNER JOIN wallets w2 ON w2.id = t.wallet_id
+           WHERE t.external_ref = ('debt_payment:' || dp.id)
+           ORDER BY t.id ASC LIMIT 1)
+        ) AS w_name,
+        COALESCE(
+          pk.name,
+          (SELECT pk2.name FROM transactions t
+           INNER JOIN wallet_pockets pk2 ON pk2.id = t.pocket_id
+           WHERE t.external_ref = ('debt_payment:' || dp.id)
+           ORDER BY t.id ASC LIMIT 1)
+        ) AS pk_name,
+        (SELECT COUNT(*) FROM transactions t
+         WHERE t.external_ref = ('debt_payment:' || dp.id)) AS linked_tx_cnt
+      FROM debt_payments dp
+      LEFT JOIN wallets w ON w.id = dp.wallet_id
+      LEFT JOIN wallet_pockets pk ON pk.id = dp.pocket_id
+      WHERE dp.debt_id = ?
+      ORDER BY dp.paid_at DESC, dp.id DESC
+      ''',
+      variables: [Variable.withInt(debtId)],
+      readsFrom: {debtPayments, wallets, walletPockets, transactions},
+    ).watch().map(
+      (rows) => rows
+          .map(
+            (r) => DebtPaymentDetail(
+              payment: DebtPayment(
+                id: r.read<int>('dp_id'),
+                debtId: r.read<int>('dp_debt_id'),
+                amount: r.read<int>('dp_amount'),
+                paidAt: r.read<int>('dp_paid_at'),
+                walletId: r.readNullable<int>('dp_wallet_id'),
+                pocketId: r.readNullable<int>('dp_pocket_id'),
+                note: r.read<String>('dp_note'),
+              ),
+              walletName: r.readNullable<String>('w_name'),
+              pocketName: r.readNullable<String>('pk_name'),
+              linkedTxCount: r.read<int>('linked_tx_cnt'),
+            ),
+          )
+          .toList(),
+    );
+  }
+
   /// Tambah pembayaran cicilan hutang & otomatis ubah status ke 'settled' jika lunas.
   Future<int> addDebtPayment({
     required int debtId,
@@ -2652,7 +2796,7 @@ FROM wallet_pockets p
           amount: amount,
           paidAt: paidAt.toUtc().millisecondsSinceEpoch,
           walletId: Value(walletId),
-          pocketId: Value(pocketId),
+          pocketId: Value(walletId == null ? null : pocketId),
           note: Value(note.trim()),
         ),
       );
@@ -2661,12 +2805,94 @@ FROM wallet_pockets p
     });
   }
 
+  /// Catat pelunasan hutang (`i_owe`) sekaligus sebagai transaksi Pengeluaran biasa
+  /// secara atomik tanpa dobel potong saldo dompet/pos.
+  /// - `debt_payments.wallet_id` dikosongkan karena saldo dompet & pos sudah dipotong
+  ///   oleh baris `transactions` yang tertaut lewat `external_ref = 'debt_payment:<id>'`.
+  Future<int> addDebtPaymentAsExpense({
+    required int debtId,
+    required int amount,
+    required DateTime paidAt,
+    required int walletId,
+    int? pocketId,
+    int? categoryId,
+    required String itemName,
+    String? merchantName,
+    String note = '',
+  }) async {
+    return transaction(() async {
+      final paymentId = await into(debtPayments).insert(
+        DebtPaymentsCompanion.insert(
+          debtId: debtId,
+          amount: amount,
+          paidAt: paidAt.toUtc().millisecondsSinceEpoch,
+          walletId: const Value(null),
+          pocketId: const Value(null),
+          note: Value(note.trim()),
+        ),
+      );
+      await saveTransactionWithMemory(
+        type: 'expense',
+        amount: amount,
+        walletId: walletId,
+        pocketId: pocketId,
+        categoryId: categoryId,
+        itemName: itemName.trim().isEmpty
+            ? 'Pelunasan hutang'
+            : itemName.trim(),
+        merchantName: merchantName,
+        note: note.trim(),
+        externalRef: 'debt_payment:$paymentId',
+        occurredAt: paidAt,
+        updateItemMemory: false,
+      );
+      await _recalculateDebtStatus(debtId);
+      return paymentId;
+    });
+  }
+
+  /// Ubah `external_ref` transaksi (mis. menautkan hasil breakdown/pecah item ke ID cicilan hutang).
+  Future<void> retagTransactionExternalRef(String oldRef, String newRef) async {
+    await (update(transactions)..where((t) => t.externalRef.equals(oldRef)))
+        .write(TransactionsCompanion(externalRef: Value(newRef)));
+  }
+
+  /// Lepaskan tautan dompet langsung pada pembayaran hutang lama (agar tidak dobel potong
+  /// saat hutang yang sudah dibayar di-breakdown menjadi transaksi biasa / pecahan item).
+  Future<int> clearDirectWalletLinksOnDebtPayments(int debtId) async {
+    return (update(
+      debtPayments,
+    )..where((dp) => dp.debtId.equals(debtId) & dp.walletId.isNotNull())).write(
+      const DebtPaymentsCompanion(walletId: Value(null), pocketId: Value(null)),
+    );
+  }
+
   Future<void> deleteDebtPayment(int paymentId, int debtId) async {
     await transaction(() async {
+      await (delete(
+        transactions,
+      )..where((t) => t.externalRef.equals('debt_payment:$paymentId'))).go();
       await (delete(debtPayments)..where((dp) => dp.id.equals(paymentId))).go();
       await _recalculateDebtStatus(debtId);
     });
   }
+
+  Future<void> deleteDebtWithLinkedTransactions(int debtId) async {
+    await transaction(() async {
+      final pays = await (select(
+        debtPayments,
+      )..where((dp) => dp.debtId.equals(debtId))).get();
+      final refs = <String>[
+        'debt_breakdown:$debtId',
+        for (final p in pays) 'debt_payment:${p.id}',
+      ];
+      await (delete(transactions)..where((t) => t.externalRef.isIn(refs))).go();
+      await (delete(debts)..where((d) => d.id.equals(debtId))).go();
+    });
+  }
+
+  Future<void> recalculateDebtStatus(int debtId) =>
+      _recalculateDebtStatus(debtId);
 
   Future<void> _recalculateDebtStatus(int debtId) async {
     final debt = await (select(

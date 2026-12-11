@@ -213,6 +213,7 @@ class TransactionActions {
     String note = '',
     String? itemName,
     String? merchantName,
+    String? externalRef,
     required DateTime occurredAt,
     int? existingId,
   }) async {
@@ -228,6 +229,7 @@ class TransactionActions {
       note: note,
       itemName: itemName,
       merchantName: merchantName,
+      externalRef: externalRef,
       occurredAt: occurredAt,
       existingId: existingId,
     );

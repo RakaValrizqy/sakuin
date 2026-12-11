@@ -101,21 +101,8 @@ class WalletActions {
 
   /// Hapus permanen jika kosong, atau arsipkan jika sudah memiliki transaksi/hutang.
   /// Mengembalikan `true` jika dihapus permanen, `false` jika diarsipkan.
-  Future<bool> deleteOrArchiveWallet(int walletId) async {
-    final refs = await _db.countWalletReferences(walletId);
-    if (refs == 0) {
-      await (_db.delete(
-        _db.pocketAllocations,
-      )..where((pa) => pa.walletId.equals(walletId))).go();
-      await (_db.delete(
-        _db.walletPockets,
-      )..where((p) => p.walletId.equals(walletId))).go();
-      await (_db.delete(_db.wallets)..where((w) => w.id.equals(walletId))).go();
-      return true;
-    }
-    await setArchived(walletId, true);
-    return false;
-  }
+  Future<bool> deleteOrArchiveWallet(int walletId) =>
+      _db.deleteOrArchiveWalletSafe(walletId);
 
   Future<void> reorder(List<int> orderedIds) => _db.reorderWallets(orderedIds);
 

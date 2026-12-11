@@ -18,6 +18,7 @@ class TransactionTile extends StatelessWidget {
     this.isSelected = false,
     this.selectionMode = false,
     this.enableSwipe = true,
+    this.showDate = false,
   });
 
   final TransactionDetail detail;
@@ -29,6 +30,7 @@ class TransactionTile extends StatelessWidget {
   final bool isSelected;
   final bool selectionMode;
   final bool enableSwipe;
+  final bool showDate;
 
   @override
   Widget build(BuildContext context) {
@@ -72,7 +74,11 @@ class TransactionTile extends StatelessWidget {
     if (tx.note.isNotEmpty) {
       subtitleParts.add(tx.note);
     }
-    subtitleParts.add(AppDateUtils.formatTime(time));
+    subtitleParts.add(
+      showDate
+          ? '${AppDateUtils.formatShortDate(time)}, ${AppDateUtils.formatTime(time)}'
+          : AppDateUtils.formatTime(time),
+    );
 
     final tileContent = Material(
       color: isSelected

@@ -237,6 +237,9 @@ class _TransferSheetState extends ConsumerState<TransferSheet> {
               if (fromPockets.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 DropdownButtonFormField<int?>(
+                  key: ValueKey(
+                    'transfer_from_pocket_${_fromWalletId}_$_fromPocketId',
+                  ),
                   initialValue: _fromPocketId,
                   decoration: const InputDecoration(
                     labelText: 'Dari Pos Budget (opsional)',
@@ -292,6 +295,9 @@ class _TransferSheetState extends ConsumerState<TransferSheet> {
               if (toPockets.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 DropdownButtonFormField<int?>(
+                  key: ValueKey(
+                    'transfer_to_pocket_${_toWalletId}_$_toPocketId',
+                  ),
                   initialValue: _toPocketId,
                   decoration: const InputDecoration(
                     labelText: 'Ke Pos Budget (opsional)',
