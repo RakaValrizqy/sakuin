@@ -617,6 +617,46 @@ void main() {
         ),
         'image/jpeg',
       );
+
+      // Verifikasi auto-discovery memilih model Flash aktif terbaru & membuang 2.0/embedding/tts
+      final discovered = ReceiptScannerService.selectBestFlashModelsFromList({
+        'models': [
+          {
+            'name': 'models/gemini-2.0-flash',
+            'supportedGenerationMethods': ['generateContent'],
+          },
+          {
+            'name': 'models/gemini-2.5-flash-lite',
+            'supportedGenerationMethods': ['generateContent'],
+          },
+          {
+            'name': 'models/gemini-3.5-flash-lite',
+            'supportedGenerationMethods': ['generateContent'],
+          },
+          {
+            'name': 'models/gemini-3.8-flash',
+            'supportedGenerationMethods': ['generateContent'],
+          },
+          {
+            'name': 'models/gemini-flash-latest',
+            'supportedGenerationMethods': ['generateContent'],
+          },
+          {
+            'name': 'models/gemini-2.5-flash-preview-tts',
+            'supportedGenerationMethods': ['generateContent'],
+          },
+          {
+            'name': 'models/text-embedding-004',
+            'supportedGenerationMethods': ['embedContent'],
+          },
+        ],
+      });
+      expect(discovered.first, 'gemini-flash-latest');
+      expect(discovered[1], 'gemini-3.8-flash');
+      expect(discovered[2], 'gemini-3.5-flash-lite');
+      expect(discovered, isNot(contains('gemini-2.0-flash')));
+      expect(discovered, isNot(contains('gemini-2.5-flash-preview-tts')));
+      expect(discovered, isNot(contains('text-embedding-004')));
     });
 
     test('SplitBillCalculator, NotificationTxParser, & QuickInputParser work seamlessly end-to-end', () {

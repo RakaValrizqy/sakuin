@@ -606,14 +606,14 @@ class SettingsScreen extends ConsumerWidget {
                             testStatus = 'Menguji koneksi ke Gemini...';
                             testOk = false;
                           });
-                          final err = await svc.testGeminiApiKey(candidate);
+                          final res = await svc.testGeminiApiKey(candidate);
                           if (!ctx.mounted) return;
                           setDialogState(() {
                             testing = false;
-                            testOk = err == null;
-                            testStatus = err == null
-                                ? 'Koneksi Gemini berhasil! Siap dipakai untuk Scan Struk.'
-                                : 'Gagal: $err';
+                            testOk = res.ok;
+                            testStatus = res.ok
+                                ? res.message
+                                : 'Gagal: ${res.message}';
                           });
                         },
                   icon: testing

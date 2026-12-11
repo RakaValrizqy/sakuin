@@ -7,6 +7,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sakuin/core/utils/receipt_parser.dart';
 
+class GeminiKeyTestResult {
+  const GeminiKeyTestResult({
+    required this.ok,
+    required this.message,
+    this.workingModel,
+  });
+
+  final bool ok;
+  final String message;
+  final String? workingModel;
+}
+
 class ReceiptScannerService {
   ReceiptScannerService()
     : _storage = const FlutterSecureStorage(
@@ -20,6 +32,8 @@ class ReceiptScannerService {
 
   final FlutterSecureStorage _storage;
   final _sharedImageController = StreamController<String>.broadcast();
+  List<String>? _cachedDiscoveredModels;
+  String? _cachedDiscoveryKey;
 
   Stream<String> get sharedImageStream => _sharedImageController.stream;
 
@@ -49,6 +63,8 @@ class ReceiptScannerService {
 
   Future<void> saveGeminiApiKey(String? apiKey) async {
     final cleaned = apiKey?.trim() ?? '';
+    _cachedDiscoveredModels = null;
+    _cachedDiscoveryKey = null;
     if (cleaned.isEmpty) {
       await _storage.delete(key: _kGeminiApiKey);
     } else {
@@ -205,17 +221,174 @@ class ReceiptScannerService {
     return null;
   }
 
-  /// Uji cepat apakah Gemini API Key valid dan dapat menghubungi server Gemini.
-  Future<String?> testGeminiApiKey(String apiKey) async {
-    final cleaned = apiKey.trim();
-    if (cleaned.isEmpty) return 'API Key kosong';
-    const testModels = [
-      'gemini-2.5-flash',
-      'gemini-2.5-flash-lite',
-      'gemini-2.0-flash',
+  static const List<String> _fallbackFlashModels = [
+    'gemini-flash-latest',
+    'gemini-3.8-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+  ];
+
+  /// Pilih dan urutkan model Flash/Vision aktif terbaik dari respons resmi
+  /// `GET https://generativelanguage.googleapis.com/v1beta/models`.
+  static List<String> selectBestFlashModelsFromList(
+    Map<String, dynamic> decoded,
+  ) {
+    final rawModels = decoded['models'];
+    if (rawModels is! List) return const [];
+
+    final excludedTokens = [
+      'embedding',
+      'aqa',
+      'imagen',
+      'veo',
+      'tts',
+      'audio',
+      'live',
+      'robotics',
+      'computer-use',
+      'deep-research',
+      'gemini-1.',
+      'gemini-2.0',
+      'bison',
+      'gecko',
     ];
-    String? lastError;
-    for (final model in testModels) {
+
+    final candidates = <String>[];
+    for (final entry in rawModels) {
+      if (entry is! Map) continue;
+      final methods = entry['supportedGenerationMethods'];
+      if (methods is! List || !methods.contains('generateContent')) continue;
+      var name = (entry['name'] as String?)?.trim() ?? '';
+      if (name.startsWith('models/')) {
+        name = name.substring('models/'.length);
+      }
+      if (name.isEmpty) continue;
+      final lower = name.toLowerCase();
+      if (!lower.startsWith('gemini-')) continue;
+      if (excludedTokens.any(lower.contains)) continue;
+      // Prioritaskan model cepat/multimodal: flash, flash-lite, atau seri 4 cepat (neon/carbon/hydrogen)
+      final isFastMultimodal =
+          lower.contains('flash') ||
+          lower.contains('neon') ||
+          lower.contains('carbon') ||
+          lower.contains('hydrogen');
+      if (!isFastMultimodal) continue;
+      candidates.add(name);
+    }
+
+    int scoreModel(String model) {
+      final m = model.toLowerCase();
+      if (m == 'gemini-flash-latest') return 10000;
+      if (m == 'gemini-flash-lite-latest') return 9500;
+
+      // Ekstrak versi numerik mis. gemini-3.8-flash -> 3*100 + 8*10 = 380
+      final verMatch = RegExp(r'^gemini-(\d+)(?:\.(\d+))?').firstMatch(m);
+      final major = int.tryParse(verMatch?.group(1) ?? '') ?? 0;
+      final minor = int.tryParse(verMatch?.group(2) ?? '') ?? 0;
+      var score = major * 1000 + minor * 100;
+
+      if (m.contains('flash') && !m.contains('lite')) {
+        score += 60;
+      } else if (m.contains('flash-lite') || m.contains('lite')) {
+        score += 45;
+      } else if (m.contains('neon') || m.contains('carbon')) {
+        score += 55;
+      }
+
+      // Utamakan model stabil dibandingkan preview/exp/dated snapshot
+      if (m.contains('preview') || m.contains('exp')) score -= 15;
+      if (RegExp(r'-\d{3,4}$').hasMatch(m)) score -= 10;
+      return score;
+    }
+
+    final unique = candidates.toSet().toList()
+      ..sort((a, b) => scoreModel(b).compareTo(scoreModel(a)));
+    return unique.take(6).toList();
+  }
+
+  /// Temukan daftar model aktif yang tersedia pada API Key pengguna via `/v1beta/models`
+  /// (gratis, 0 kuota generate, di-cache di memori) agar tahan jangka panjang saat Google ganti generasi model.
+  Future<List<String>> _resolveCandidateModels(
+    String apiKey, {
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh &&
+        _cachedDiscoveryKey == apiKey &&
+        _cachedDiscoveredModels != null &&
+        _cachedDiscoveredModels!.isNotEmpty) {
+      return _cachedDiscoveredModels!;
+    }
+
+    final discovered = <String>[];
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final uri = Uri.parse(
+        'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100',
+      );
+      final req = await client.getUrl(uri);
+      req.headers.set('x-goog-api-key', apiKey);
+      final res = await req.close().timeout(const Duration(seconds: 10));
+      final body = await res.transform(utf8.decoder).join();
+      if (res.statusCode == 401 || res.statusCode == 403) {
+        final apiMsg = _extractApiErrorMessage(body);
+        throw Exception(
+          apiMsg ?? 'API Key Gemini tidak valid (HTTP ${res.statusCode})',
+        );
+      }
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(body);
+        if (decoded is Map<String, dynamic>) {
+          discovered.addAll(selectBestFlashModelsFromList(decoded));
+        }
+      }
+    } on SocketException {
+      rethrow;
+    } catch (e) {
+      if (e.toString().contains('tidak valid') ||
+          e.toString().contains('API_KEY_INVALID')) {
+        rethrow;
+      }
+      // Jika list models gagal sementara, lanjut pakai daftar fallback terbaru
+    } finally {
+      client.close(force: true);
+    }
+
+    final merged = <String>[
+      ...discovered,
+      for (final fb in _fallbackFlashModels)
+        if (!discovered.contains(fb)) fb,
+    ];
+    if (discovered.isNotEmpty) {
+      _cachedDiscoveryKey = apiKey;
+      _cachedDiscoveredModels = merged;
+    }
+    return merged;
+  }
+
+  /// Uji cepat apakah Gemini API Key valid dan dapat menghubungi server Gemini.
+  /// Mengembalikan nama model aktif yang berhasil dipakai.
+  Future<GeminiKeyTestResult> testGeminiApiKey(String apiKey) async {
+    final cleaned = apiKey.trim();
+    if (cleaned.isEmpty) {
+      return const GeminiKeyTestResult(ok: false, message: 'API Key kosong');
+    }
+
+    late List<String> candidates;
+    try {
+      candidates = await _resolveCandidateModels(cleaned, forceRefresh: true);
+    } on SocketException {
+      return const GeminiKeyTestResult(
+        ok: false,
+        message:
+            'Tidak ada koneksi internet atau jaringan memblokir Google API',
+      );
+    } catch (e) {
+      return GeminiKeyTestResult(ok: false, message: '$e');
+    }
+
+    final errors = <String>[];
+    for (final model in candidates.take(4)) {
       final client = HttpClient()
         ..connectionTimeout = const Duration(seconds: 10);
       try {
@@ -230,39 +403,51 @@ class ReceiptScannerService {
             'contents': [
               {
                 'parts': [
-                  {'text': 'Balas dengan satu kata: OK'},
+                  {'text': 'Balas satu kata saja: OK'},
                 ],
               },
             ],
-            'generationConfig': {
-              'maxOutputTokens': 8,
-              if (model.startsWith('gemini-2.5'))
-                'thinkingConfig': {'thinkingBudget': 0},
-            },
           }),
         );
         final res = await req.close().timeout(const Duration(seconds: 15));
         final resBody = await res.transform(utf8.decoder).join();
         if (res.statusCode == 200) {
-          return null; // Sukses!
+          return GeminiKeyTestResult(
+            ok: true,
+            workingModel: model,
+            message:
+                'Koneksi Gemini berhasil via $model! Siap dipakai untuk Scan Struk.',
+          );
         }
         final apiMsg = _extractApiErrorMessage(resBody);
         if (res.statusCode == 401 || res.statusCode == 403) {
-          return apiMsg ??
-              'API Key Gemini tidak valid (HTTP ${res.statusCode})';
+          return GeminiKeyTestResult(
+            ok: false,
+            message:
+                apiMsg ?? 'API Key Gemini tidak valid (HTTP ${res.statusCode})',
+          );
         }
-        lastError = apiMsg ?? 'HTTP ${res.statusCode} ($model)';
+        errors.add('$model: ${apiMsg ?? "HTTP ${res.statusCode}"}');
       } on SocketException {
-        return 'Tidak ada koneksi internet atau jaringan memblokir Google API';
+        return const GeminiKeyTestResult(
+          ok: false,
+          message:
+              'Tidak ada koneksi internet atau jaringan memblokir Google API',
+        );
       } on TimeoutException {
-        lastError = 'Koneksi ke $model timeout';
+        errors.add('$model: timeout');
       } catch (e) {
-        lastError = '$e';
+        errors.add('$model: $e');
       } finally {
         client.close(force: true);
       }
     }
-    return lastError ?? 'Gagal terhubung ke Gemini';
+    return GeminiKeyTestResult(
+      ok: false,
+      message: errors.isEmpty
+          ? 'Gagal terhubung ke Gemini'
+          : errors.take(2).join(' | '),
+    );
   }
 
   Future<ParsedReceipt?> _scanWithGeminiVision(
@@ -306,21 +491,14 @@ Aturan penting:
 - Untuk category pilih salah satu dari: "Makanan & Minuman", "Belanja", "Transportasi", "Tagihan & Utilitas", "Kesehatan", "Hiburan", "Lainnya".
 ''';
 
-    // Urutan model:
-    // 1) gemini-2.5-flash (thinkingBudget: 0 -> respons cepat ~2 detik, bebas token thought)
-    // 2) gemini-2.5-flash-lite (hemat kuota free tier, sangat cepat)
-    // 3) gemini-2.5-flash tanpa thinkingConfig (jaga-jaga jika API menolak field tsb)
-    // 4) gemini-2.0-flash (fallback kompatibilitas)
-    const attempts = <(String, bool)>[
-      ('gemini-2.5-flash', true),
-      ('gemini-2.5-flash-lite', true),
-      ('gemini-2.5-flash', false),
-      ('gemini-2.0-flash', false),
-    ];
-    Object? lastError;
+    final models = await _resolveCandidateModels(apiKey);
+    final attemptErrors = <String>[];
 
-    for (final (model, disableThinking) in attempts) {
-      final bodyPayload = jsonEncode({
+    Future<({int statusCode, String body})> callModel(
+      String model, {
+      required bool useJsonConfig,
+    }) async {
+      final payload = <String, dynamic>{
         'contents': [
           {
             'parts': [
@@ -331,12 +509,12 @@ Aturan penting:
             ],
           },
         ],
-        'generationConfig': {
-          'temperature': 0.1,
-          'responseMimeType': 'application/json',
-          if (disableThinking) 'thinkingConfig': {'thinkingBudget': 0},
-        },
-      });
+        if (useJsonConfig)
+          'generationConfig': {
+            'temperature': 0.1,
+            'responseMimeType': 'application/json',
+          },
+      };
 
       final client = HttpClient()
         ..connectionTimeout = const Duration(seconds: 12);
@@ -347,63 +525,70 @@ Aturan penting:
         final req = await client.postUrl(uri);
         req.headers.contentType = ContentType.json;
         req.headers.set('x-goog-api-key', apiKey);
-        req.write(bodyPayload);
+        req.write(jsonEncode(payload));
         final res = await req.close().timeout(const Duration(seconds: 30));
         final resBody = await res.transform(utf8.decoder).join();
+        return (statusCode: res.statusCode, body: resBody);
+      } finally {
+        client.close(force: true);
+      }
+    }
 
-        if (res.statusCode == 401 || res.statusCode == 403) {
-          final apiMsg = _extractApiErrorMessage(resBody);
+    for (final model in models.take(4)) {
+      try {
+        var result = await callModel(model, useJsonConfig: true);
+        // Jika model menolak generationConfig tertentu (HTTP 400), ulangi 1x dengan payload polos
+        if (result.statusCode == 400) {
+          result = await callModel(model, useJsonConfig: false);
+        }
+
+        if (result.statusCode == 401 || result.statusCode == 403) {
+          final apiMsg = _extractApiErrorMessage(result.body);
           throw Exception(
-            apiMsg ?? 'API Key Gemini tidak valid (HTTP ${res.statusCode})',
+            apiMsg ?? 'API Key Gemini tidak valid (HTTP ${result.statusCode})',
           );
         }
-        if (res.statusCode == 400 ||
-            res.statusCode == 404 ||
-            res.statusCode == 429 ||
-            res.statusCode == 503) {
-          final apiMsg = _extractApiErrorMessage(resBody);
-          lastError = apiMsg != null
-              ? '$model: $apiMsg (HTTP ${res.statusCode})'
-              : 'Model $model gagal (HTTP ${res.statusCode})';
-          continue;
-        }
-        if (res.statusCode != 200) {
-          final apiMsg = _extractApiErrorMessage(resBody);
-          lastError = apiMsg ?? 'HTTP ${res.statusCode}';
+        if (result.statusCode != 200) {
+          final apiMsg = _extractApiErrorMessage(result.body);
+          attemptErrors.add(
+            apiMsg != null
+                ? '$model: $apiMsg (HTTP ${result.statusCode})'
+                : '$model: HTTP ${result.statusCode}',
+          );
           continue;
         }
 
-        final decoded = jsonDecode(resBody);
+        final decoded = jsonDecode(result.body);
         if (decoded is! Map<String, dynamic>) {
-          lastError = 'Format respons Gemini tidak dikenali';
+          attemptErrors.add('$model: respons tidak dikenali');
           continue;
         }
         final text = extractGeminiText(decoded);
         if (text == null || text.trim().isEmpty) {
-          lastError = 'Respons Gemini kosong ($model)';
+          attemptErrors.add('$model: respons kosong');
           continue;
         }
 
         final parsed = ReceiptParser.parseGeminiJson(text);
         if (parsed != null) return parsed;
-        lastError = 'JSON struk dari $model tidak dapat diparse';
+        attemptErrors.add('$model: JSON struk tidak dapat diparse');
       } on SocketException {
         rethrow;
       } on TimeoutException {
-        lastError = TimeoutException('Koneksi ke $model melewati batas waktu');
+        attemptErrors.add('$model: timeout');
         continue;
       } catch (e) {
         if (e.toString().contains('tidak valid') ||
             e.toString().contains('API_KEY_INVALID')) {
           rethrow;
         }
-        lastError = e;
-      } finally {
-        client.close(force: true);
+        attemptErrors.add('$model: $e');
       }
     }
 
-    if (lastError != null) throw lastError;
+    if (attemptErrors.isNotEmpty) {
+      throw Exception(attemptErrors.take(2).join(' | '));
+    }
     return null;
   }
 

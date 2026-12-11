@@ -414,12 +414,18 @@ class UpdateService {
       var received = 0;
 
       final sink = tempFile.openWrite();
+      var lastNotifyMs = 0;
       try {
         await for (final chunk in response) {
           sink.add(chunk);
           received += chunk.length;
-          onProgress(received, total);
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          if (nowMs - lastNotifyMs >= 100 || (total > 0 && received >= total)) {
+            lastNotifyMs = nowMs;
+            onProgress(received, total);
+          }
         }
+        onProgress(received, total);
         await sink.flush();
       } finally {
         await sink.close();
