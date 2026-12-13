@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/constants/app_colors.dart';
-import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/db/db_provider.dart';
 import 'package:sakuin/core/services/settings_service.dart';
 import 'package:sakuin/core/utils/amount_parser.dart';
@@ -10,6 +9,7 @@ import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/category_icon.dart';
+import 'package:sakuin/core/widgets/nominal_shortcut_bar.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
 
@@ -41,8 +41,8 @@ class _TransferSheetState extends ConsumerState<TransferSheet> {
 
   int? _fromWalletId;
   int? _toWalletId;
-  int? _fromPocketId; // null = Saldo Bebas
-  int? _toPocketId; // null = Saldo Bebas
+  int?
+  _feePocketId; // Opsional: pos global yang menanggung biaya admin transfer
   DateTime _date = DateTime.now();
   bool _saving = false;
 
@@ -60,7 +60,7 @@ class _TransferSheetState extends ConsumerState<TransferSheet> {
     super.dispose();
   }
 
-  Future<void> _save(List<WalletWithBalance> wallets) async {
+  Future<void> _save() async {
     final amount = AmountParser.parse(_amountCtrl.text) ?? 0;
     final fee = _feeCtrl.text.trim().isEmpty
         ? 0
@@ -78,43 +78,31 @@ class _TransferSheetState extends ConsumerState<TransferSheet> {
       );
       return;
     }
-
-    final isSameWallet = _fromWalletId == _toWalletId;
-    if (isSameWallet) {
-      if (_fromPocketId == _toPocketId) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Untuk transfer dalam saku yang sama, pilih pos budget asal & tujuan yang berbeda',
-            ),
+    if (_fromWalletId == _toWalletId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Dompet asal & tujuan harus berbeda. Untuk pindah jatah amplop, gunakan menu "Pindah" di Pos Budget Global.',
           ),
-        );
-        return;
-      }
-      setState(() => _saving = true);
-      await ref
-          .read(walletActionsProvider)
-          .allocateOrMovePocket(
-            walletId: _fromWalletId!,
-            fromPocketId: _fromPocketId,
-            toPocketId: _toPocketId,
-            amount: amount,
-            note: _noteCtrl.text.trim(),
-          );
-      AppHaptics.light(ref.read(settingsProvider).hapticsEnabled);
-      if (mounted) Navigator.of(context).pop(true);
+        ),
+      );
       return;
     }
 
     setState(() => _saving = true);
+    // Saat transfer antar dompet dengan Pos Global:
+    // - Pokok transfer hanya memindahkan lokasi uang (tidak mengubah jatah Pos Global).
+    // - Jika ada biaya admin > 0 & pengguna memilih Pos penanggung admin, set pocketId & toPocketId
+    //   ke pos yang sama sehingga -(amount+fee) + amount = -fee (hanya biaya admin memotong pos!).
+    final effectiveFeePocketId = fee > 0 ? _feePocketId : null;
     final db = ref.read(appDatabaseProvider);
     await db.saveTransactionWithMemory(
       type: 'transfer',
       amount: amount,
       walletId: _fromWalletId!,
       toWalletId: _toWalletId!,
-      pocketId: _fromPocketId,
-      toPocketId: _toPocketId,
+      pocketId: effectiveFeePocketId,
+      toPocketId: effectiveFeePocketId,
       fee: fee,
       note: _noteCtrl.text.trim(),
       occurredAt: _date,
@@ -133,8 +121,13 @@ class _TransferSheetState extends ConsumerState<TransferSheet> {
         ref.watch(walletsWithBalancesProvider).valueOrNull ?? const [];
     final allPockets =
         ref.watch(allActivePocketsProvider).valueOrNull ?? const [];
+    final haptics = ref.watch(settingsProvider.select((s) => s.hapticsEnabled));
 
     if (_fromWalletId == null && wallets.isNotEmpty) {
+      _fromWalletId = wallets.first.wallet.id;
+    } else if (_fromWalletId != null &&
+        wallets.isNotEmpty &&
+        !wallets.any((w) => w.wallet.id == _fromWalletId)) {
       _fromWalletId = wallets.first.wallet.id;
     }
     if (_toWalletId == null && wallets.isNotEmpty) {
@@ -147,25 +140,17 @@ class _TransferSheetState extends ConsumerState<TransferSheet> {
                 .wallet
                 .id
           : wallets.first.wallet.id;
+    } else if (_toWalletId != null &&
+        wallets.isNotEmpty &&
+        !wallets.any((w) => w.wallet.id == _toWalletId)) {
+      _toWalletId = wallets.first.wallet.id;
+    }
+    if (_feePocketId != null &&
+        !allPockets.any((p) => p.pocket.id == _feePocketId)) {
+      _feePocketId = null;
     }
 
-    final fromPockets = allPockets
-        .where((p) => p.pocket.walletId == _fromWalletId)
-        .toList();
-    final toPockets = allPockets
-        .where((p) => p.pocket.walletId == _toWalletId)
-        .toList();
-
-    if (_fromPocketId != null &&
-        !fromPockets.any((p) => p.pocket.id == _fromPocketId)) {
-      _fromPocketId = null;
-    }
-    if (_toPocketId != null &&
-        !toPockets.any((p) => p.pocket.id == _toPocketId)) {
-      _toPocketId = null;
-    }
-
-    final isSameWallet = _fromWalletId != null && _fromWalletId == _toWalletId;
+    final parsedFee = AmountParser.parse(_feeCtrl.text) ?? 0;
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
 
@@ -184,21 +169,23 @@ class _TransferSheetState extends ConsumerState<TransferSheet> {
                   color: AppColors.transfer(context),
                 ),
                 const SizedBox(width: 8),
-                Text('Transfer Saku / Budget', style: tt.headlineSmall),
+                Text('Transfer Antar Dompet', style: tt.headlineSmall),
               ],
             ),
             const SizedBox(height: 6),
             Text(
-              'Bisa transfer antar saku, langsung ke pos budget tertentu, atau pindah antar budget di saku yang sama.',
+              'Memindahkan lokasi uang antar dompet (mis. top-up GoPay dari Mandiri) tanpa mengubah jatah Pos Budget Global.',
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
             const SizedBox(height: 16),
-            if (wallets.isEmpty) ...[
+            if (wallets.length < 2) ...[
               Card(
                 color: cs.errorContainer.withValues(alpha: 0.4),
                 child: const Padding(
                   padding: EdgeInsets.all(16),
-                  child: Text('Buat dompet terlebih dahulu untuk transfer.'),
+                  child: Text(
+                    'Minimal butuh 2 dompet aktif untuk melakukan transfer.',
+                  ),
                 ),
               ),
               const SizedBox(height: 12),
@@ -206,6 +193,7 @@ class _TransferSheetState extends ConsumerState<TransferSheet> {
               Text('Dari Dompet', style: tt.labelMedium),
               const SizedBox(height: 8),
               DropdownButtonFormField<int>(
+                key: ValueKey('tr_from_$_fromWalletId'),
                 initialValue: _fromWalletId,
                 items: [
                   for (final wb in wallets)
@@ -229,41 +217,13 @@ class _TransferSheetState extends ConsumerState<TransferSheet> {
                       ),
                     ),
                 ],
-                onChanged: (v) => setState(() {
-                  _fromWalletId = v;
-                  _fromPocketId = null;
-                }),
+                onChanged: (v) => setState(() => _fromWalletId = v),
               ),
-              if (fromPockets.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                DropdownButtonFormField<int?>(
-                  key: ValueKey(
-                    'transfer_from_pocket_${_fromWalletId}_$_fromPocketId',
-                  ),
-                  initialValue: _fromPocketId,
-                  decoration: const InputDecoration(
-                    labelText: 'Dari Pos Budget (opsional)',
-                  ),
-                  items: [
-                    const DropdownMenuItem<int?>(
-                      value: null,
-                      child: Text('Saldo Bebas'),
-                    ),
-                    for (final p in fromPockets)
-                      DropdownMenuItem<int?>(
-                        value: p.pocket.id,
-                        child: Text(
-                          '${p.pocket.name} (${CurrencyFormatter.format(p.balance)})',
-                        ),
-                      ),
-                  ],
-                  onChanged: (v) => setState(() => _fromPocketId = v),
-                ),
-              ],
               const SizedBox(height: 12),
               Text('Ke Dompet', style: tt.labelMedium),
               const SizedBox(height: 8),
               DropdownButtonFormField<int>(
+                key: ValueKey('tr_to_$_toWalletId'),
                 initialValue: _toWalletId,
                 items: [
                   for (final wb in wallets)
@@ -287,37 +247,8 @@ class _TransferSheetState extends ConsumerState<TransferSheet> {
                       ),
                     ),
                 ],
-                onChanged: (v) => setState(() {
-                  _toWalletId = v;
-                  _toPocketId = null;
-                }),
+                onChanged: (v) => setState(() => _toWalletId = v),
               ),
-              if (toPockets.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                DropdownButtonFormField<int?>(
-                  key: ValueKey(
-                    'transfer_to_pocket_${_toWalletId}_$_toPocketId',
-                  ),
-                  initialValue: _toPocketId,
-                  decoration: const InputDecoration(
-                    labelText: 'Ke Pos Budget (opsional)',
-                  ),
-                  items: [
-                    const DropdownMenuItem<int?>(
-                      value: null,
-                      child: Text('Saldo Bebas'),
-                    ),
-                    for (final p in toPockets)
-                      DropdownMenuItem<int?>(
-                        value: p.pocket.id,
-                        child: Text(
-                          '${p.pocket.name} (${CurrencyFormatter.format(p.balance)})',
-                        ),
-                      ),
-                  ],
-                  onChanged: (v) => setState(() => _toPocketId = v),
-                ),
-              ],
               const SizedBox(height: 14),
               TextField(
                 controller: _amountCtrl,
@@ -326,68 +257,91 @@ class _TransferSheetState extends ConsumerState<TransferSheet> {
                 decoration: const InputDecoration(
                   labelText: 'Nominal transfer',
                   prefixText: 'Rp ',
-                  hintText: '200.000',
+                  hintText: '500.000',
                 ),
               ),
-              if (!isSameWallet) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _feeCtrl,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [ThousandsSeparatorInputFormatter()],
+              const SizedBox(height: 8),
+              NominalShortcutBar(
+                controller: _amountCtrl,
+                hapticsEnabled: haptics,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _feeCtrl,
+                keyboardType: TextInputType.number,
+                inputFormatters: [ThousandsSeparatorInputFormatter()],
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  labelText: 'Biaya admin (opsional)',
+                  prefixText: 'Rp ',
+                  hintText: '2.500',
+                ),
+              ),
+              if (parsedFee > 0 && allPockets.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int?>(
+                  key: ValueKey('tr_fee_pocket_$_feePocketId'),
+                  initialValue: _feePocketId,
                   decoration: const InputDecoration(
-                    labelText: 'Biaya admin (opsional)',
-                    prefixText: 'Rp ',
-                    hintText: '2.500',
+                    labelText: 'Potong biaya admin dari Pos Budget (opsional)',
                   ),
+                  items: [
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('Saldo Bebas Global'),
+                    ),
+                    for (final p in allPockets)
+                      DropdownMenuItem<int?>(
+                        value: p.pocket.id,
+                        child: Text(
+                          '${p.pocket.name} (${CurrencyFormatter.formatCompact(p.balance)})',
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => _feePocketId = v),
                 ),
-                const SizedBox(height: 12),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.calendar_today_rounded),
-                  title: const Text('Tanggal'),
-                  trailing: Text(
-                    AppDateUtils.formatDayDate(_date),
-                    style: tt.titleSmall,
-                  ),
-                  onTap: () async {
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: _date,
-                      firstDate: DateTime(2000),
-                      lastDate: DateTime(2100),
-                    );
-                    if (picked != null) {
-                      setState(() {
-                        _date = DateTime(
-                          picked.year,
-                          picked.month,
-                          picked.day,
-                          _date.hour,
-                          _date.minute,
-                        );
-                      });
-                    }
-                  },
-                ),
-              ] else
-                const SizedBox(height: 12),
+              ],
+              const SizedBox(height: 12),
               TextField(
                 controller: _noteCtrl,
                 decoration: const InputDecoration(
                   labelText: 'Catatan (opsional)',
-                  hintText: 'Contoh: Pindah ke Tabungan',
+                  hintText: 'Contoh: Top-up GoPay',
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 12),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.calendar_today_rounded),
+                title: const Text('Tanggal'),
+                trailing: Text(AppDateUtils.formatDayDate(_date)),
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _date,
+                    firstDate: DateTime(2000),
+                    lastDate: DateTime(2100),
+                  );
+                  if (picked != null) {
+                    setState(() {
+                      _date = DateTime(
+                        picked.year,
+                        picked.month,
+                        picked.day,
+                        _date.hour,
+                        _date.minute,
+                      );
+                    });
+                  }
+                },
+              ),
+              const SizedBox(height: 14),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
-                  onPressed: _saving ? null : () => _save(wallets),
-                  icon: const Icon(Icons.swap_horiz_rounded),
-                  label: Text(
-                    isSameWallet ? 'Pindah Budget di Saku' : 'Simpan Transfer',
-                  ),
+                  onPressed: _saving ? null : _save,
+                  icon: const Icon(Icons.check_rounded),
+                  label: const Text('Simpan Transfer'),
                 ),
               ),
             ],

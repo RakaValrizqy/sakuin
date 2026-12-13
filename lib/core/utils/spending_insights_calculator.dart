@@ -138,12 +138,14 @@ class SpendingInsightsCalculator {
           color: p.pocket.color,
           totalBalance: p.balance,
           pocketIds: {p.pocket.id},
-          walletIds: {p.pocket.walletId},
+          walletIds: {if (p.pocket.walletId != null) p.pocket.walletId!},
         );
       } else {
         existing.totalBalance += p.balance;
         existing.pocketIds.add(p.pocket.id);
-        existing.walletIds.add(p.pocket.walletId);
+        if (p.pocket.walletId != null) {
+          existing.walletIds.add(p.pocket.walletId!);
+        }
       }
     }
     return map.values

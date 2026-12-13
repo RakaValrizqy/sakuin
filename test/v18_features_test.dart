@@ -163,7 +163,6 @@ void main() {
             .into(db.walletPockets)
             .insert(
               WalletPocketsCompanion.insert(
-                walletId: walletId,
                 name: 'Uang Harian',
                 icon: 'food',
                 color: 0xFFEA580C,
@@ -268,14 +267,12 @@ void main() {
             .into(db.walletPockets)
             .insert(
               WalletPocketsCompanion.insert(
-                walletId: bniId,
-                name: 'Uang Harian',
+                name: 'Uang Harian BNI',
                 icon: 'food',
                 color: 0xFFEA580C,
               ),
             );
         await db.allocateOrMovePocket(
-          walletId: bniId,
           fromPocketId: null,
           toPocketId: bniHarianId,
           amount: 253051,
@@ -284,14 +281,14 @@ void main() {
           type: 'expense',
           amount: 18000,
           walletId: bniId,
-          pocketId: null, // Lupa pilih pos -> masuk Saldo Bebas!
+          pocketId: null, // Lupa pilih pos -> masuk Saldo Bebas Global!
           categoryId: foodCatId,
           itemName: 'Parkir & Minum',
           occurredAt: DateTime(2026, 11, 28, 19, 0),
         );
 
-        expect(await db.getWalletUnallocatedBalance(bniId), -18000);
-        final audit = await db.getWalletUnallocatedAuditEvents(bniId);
+        expect(await db.getGlobalUnallocatedBalance(), -18000);
+        final audit = await db.getGlobalUnallocatedAuditEvents();
         expect(audit.first.runningBalanceAfter, -18000);
         final suspect = audit.firstWhere(
           (e) => e.transactionDetail?.transaction.id == suspectTxId,
@@ -329,8 +326,11 @@ void main() {
             );
         expect((await db.getWalletWithBalance(bniId))?.balance, 200000);
         expect(await db.getWalletUnallocatedBalance(bniId), 0);
-        var bniPockets = await db.getPocketsForWallet(bniId);
-        expect(bniPockets.first.balance, 200000);
+        var bniPockets = await db.getActivePockets();
+        expect(
+          bniPockets.firstWhere((p) => p.pocket.id == bniHarianId).balance,
+          200000,
+        );
 
         // Bayar piutang kembali ke Pos Uang Harian -> saldo dompet & pos kembali 235.051
         await db.addDebtPayment(
@@ -341,8 +341,11 @@ void main() {
           pocketId: bniHarianId,
         );
         expect((await db.getWalletWithBalance(bniId))?.balance, 235051);
-        bniPockets = await db.getPocketsForWallet(bniId);
-        expect(bniPockets.first.balance, 235051);
+        bniPockets = await db.getActivePockets();
+        expect(
+          bniPockets.firstWhere((p) => p.pocket.id == bniHarianId).balance,
+          235051,
+        );
 
         // Buku Besar / Mutasi Lengkap per dompet: saldo berjalan terakhir HARUS persis sama dengan saldo dompet
         final ledger = await db.getWalletFullLedger(bniId);

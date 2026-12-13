@@ -467,9 +467,7 @@ class _SplitTransactionSheetState extends ConsumerState<SplitTransactionSheet> {
     if (_walletId == null && wallets.isNotEmpty) {
       _walletId = wallets.first.wallet.id;
     }
-    final walletPockets = allPockets
-        .where((p) => p.pocket.walletId == _walletId)
-        .toList();
+    final walletPockets = allPockets;
 
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;

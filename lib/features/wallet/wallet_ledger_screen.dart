@@ -83,9 +83,7 @@ class _WalletLedgerScreenState extends ConsumerState<WalletLedgerScreen> {
     final wallets =
         ref.watch(allWalletsWithBalancesProvider).valueOrNull ?? const [];
     final wb = wallets.where((w) => w.wallet.id == widget.walletId).firstOrNull;
-    final pockets =
-        ref.watch(walletPocketsProvider(widget.walletId)).valueOrNull ??
-        const [];
+    final pockets = ref.watch(allActivePocketsProvider).valueOrNull ?? const [];
 
     final hasPockets = pockets.isNotEmpty;
     final currentBalance = wb?.balance ?? 0;

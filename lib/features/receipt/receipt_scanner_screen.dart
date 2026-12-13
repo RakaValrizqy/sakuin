@@ -258,9 +258,7 @@ class _ReceiptScannerScreenState extends ConsumerState<ReceiptScannerScreen> {
       useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
-          final walletPockets = allPockets
-              .where((p) => p.pocket.walletId == walletId)
-              .toList();
+          final walletPockets = allPockets;
           if (pocketId != null &&
               !walletPockets.any((p) => p.pocket.id == pocketId)) {
             pocketId = null;

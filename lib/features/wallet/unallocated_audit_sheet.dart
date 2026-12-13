@@ -18,8 +18,8 @@ import 'package:sakuin/features/wallet/wallet_providers.dart';
 /// lalu memperbaikinya dalam 1 ketukan.
 Future<bool?> showUnallocatedAuditSheet(
   BuildContext context, {
-  required int walletId,
-  required String walletName,
+  int? walletId,
+  String walletName = 'Semua Saku (Global)',
 }) {
   return showModalBottomSheet<bool>(
     context: context,
@@ -36,11 +36,11 @@ Future<bool?> showUnallocatedAuditSheet(
 class UnallocatedAuditSheet extends ConsumerStatefulWidget {
   const UnallocatedAuditSheet({
     super.key,
-    required this.walletId,
-    required this.walletName,
+    this.walletId,
+    this.walletName = 'Semua Saku (Global)',
   });
 
-  final int walletId;
+  final int? walletId;
   final String walletName;
 
   @override
@@ -63,7 +63,7 @@ class _UnallocatedAuditSheetState extends ConsumerState<UnallocatedAuditSheet> {
   Future<void> _load() async {
     final list = await ref
         .read(appDatabaseProvider)
-        .getWalletUnallocatedAuditEvents(widget.walletId);
+        .getGlobalUnallocatedAuditEvents();
     if (!mounted) return;
     setState(() {
       _events = list;
@@ -198,7 +198,6 @@ class _UnallocatedAuditSheetState extends ConsumerState<UnallocatedAuditSheet> {
     await ref
         .read(walletActionsProvider)
         .allocateOrMovePocket(
-          walletId: widget.walletId,
           fromPocketId: picked.pocket.id,
           toPocketId: null,
           amount: deficitAmount,
@@ -220,14 +219,9 @@ class _UnallocatedAuditSheetState extends ConsumerState<UnallocatedAuditSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final wallets =
-        ref.watch(allWalletsWithBalancesProvider).valueOrNull ?? const [];
-    final wb = wallets.where((w) => w.wallet.id == widget.walletId).firstOrNull;
-    final pockets =
-        ref.watch(walletPocketsProvider(widget.walletId)).valueOrNull ??
-        const [];
+    final walletBalance = ref.watch(totalBalanceProvider);
+    final pockets = ref.watch(allActivePocketsProvider).valueOrNull ?? const [];
     final totalAllocated = pockets.fold<int>(0, (s, p) => s + p.balance);
-    final walletBalance = wb?.balance ?? 0;
     final unallocated = walletBalance - totalAllocated;
 
     final filtered = _events.where((e) {

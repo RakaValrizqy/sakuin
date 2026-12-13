@@ -369,11 +369,7 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
               : wallets.first.wallet.id);
     final pocketId =
         (mem.lastPocketId != null &&
-            allPockets.any(
-              (p) =>
-                  p.pocket.id == mem.lastPocketId &&
-                  p.pocket.walletId == walletId,
-            ))
+            allPockets.any((p) => p.pocket.id == mem.lastPocketId))
         ? mem.lastPocketId
         : null;
 
@@ -424,11 +420,7 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
               : wallets.first.wallet.id);
     int? pocketId =
         (matchedMemory?.lastPocketId != null &&
-            allPockets.any(
-              (p) =>
-                  p.pocket.id == matchedMemory!.lastPocketId &&
-                  p.pocket.walletId == walletId,
-            ))
+            allPockets.any((p) => p.pocket.id == matchedMemory!.lastPocketId))
         ? matchedMemory!.lastPocketId
         : null;
     var modalCategories = List<Category>.from(typeCategories);
@@ -468,9 +460,7 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
       useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
-          final walletPockets = allPockets
-              .where((p) => p.pocket.walletId == walletId)
-              .toList();
+          final walletPockets = allPockets;
           if (pocketId != null &&
               !walletPockets.any((p) => p.pocket.id == pocketId)) {
             pocketId = null;
@@ -740,9 +730,7 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
       AppHaptics.medium(ref.read(settingsProvider).hapticsEnabled);
 
       if (mounted && isIncome && pocketId == null && splitIncomeAfter) {
-        final walletPockets = allPockets
-            .where((p) => p.pocket.walletId == walletId)
-            .toList();
+        final walletPockets = allPockets;
         if (walletPockets.isNotEmpty) {
           final walletName =
               wallets

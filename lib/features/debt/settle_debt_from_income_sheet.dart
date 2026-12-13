@@ -298,9 +298,7 @@ class _SettleDebtFromIncomeSheetState
     if (wallets.isNotEmpty && !wallets.any((w) => w.wallet.id == _walletId)) {
       _walletId = wallets.first.wallet.id;
     }
-    final walletPockets = allPockets
-        .where((p) => p.pocket.walletId == _walletId)
-        .toList();
+    final walletPockets = allPockets;
     if (_pocketId != null &&
         !walletPockets.any((p) => p.pocket.id == _pocketId)) {
       _pocketId = null;

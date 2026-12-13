@@ -30,8 +30,14 @@ final walletRecentAllocationsProvider =
     StreamProvider.family<List<PocketAllocation>, int>((ref, walletId) {
       return ref
           .watch(appDatabaseProvider)
-          .watchRecentPocketAllocations(walletId);
+          .watchRecentGlobalPocketAllocations();
     });
+
+final globalRecentAllocationsProvider = StreamProvider<List<PocketAllocation>>((
+  ref,
+) {
+  return ref.watch(appDatabaseProvider).watchRecentGlobalPocketAllocations();
+});
 
 final totalBalanceProvider = Provider<int>((ref) {
   final wallets =
@@ -43,6 +49,16 @@ final totalBalanceProvider = Provider<int>((ref) {
     }
   }
   return sum;
+});
+
+final globalUnallocatedBalanceProvider = Provider<int>((ref) {
+  final totalBalance = ref.watch(totalBalanceProvider);
+  final pockets = ref.watch(allActivePocketsProvider).valueOrNull ?? const [];
+  var allocated = 0;
+  for (final p in pockets) {
+    allocated += p.balance;
+  }
+  return totalBalance - allocated;
 });
 
 final walletActionsProvider = Provider<WalletActions>((ref) {
@@ -129,12 +145,12 @@ class WalletActions {
   }
 
   // -------------------------------------------------------------------------
-  // Wallet Pockets / Pos Budget di dalam Saku
+  // Global Budget Envelopes / Pos Budget Global (Gaya YNAB)
   // -------------------------------------------------------------------------
 
   Future<int> savePocket({
     int? id,
-    required int walletId,
+    int? walletId,
     required String name,
     required String icon,
     required int color,
@@ -156,12 +172,12 @@ class WalletActions {
         );
         pocketId = id;
       } else {
-        final existing = await _db.getPocketsForWallet(walletId);
+        final existing = await _db.getActivePockets();
         pocketId = await _db
             .into(_db.walletPockets)
             .insert(
               WalletPocketsCompanion.insert(
-                walletId: walletId,
+                walletId: Value(walletId),
                 name: name.trim(),
                 icon: icon,
                 color: color,
@@ -185,7 +201,7 @@ class WalletActions {
   }
 
   Future<void> allocateOrMovePocket({
-    required int walletId,
+    int? walletId,
     int? fromPocketId,
     int? toPocketId,
     required int amount,
@@ -200,10 +216,10 @@ class WalletActions {
     );
   }
 
-  /// Alokasikan dana pemasukan dari Saldo Bebas (Belum Dialokasikan) ke beberapa pos budget
+  /// Alokasikan dana pemasukan dari Saldo Bebas Global ke beberapa Pos Budget Global
   /// secara atomik dalam satu transaksi database.
   Future<void> allocateIncomeToPockets({
-    required int walletId,
+    int? walletId,
     required Map<int, int> amountByPocketId,
     String note = 'Bagi otomatis dari pemasukan',
   }) async {
@@ -221,9 +237,9 @@ class WalletActions {
     });
   }
 
-  /// Simpan alokasi beberapa pos budget dalam satu saku sekaligus secara atomik.
+  /// Simpan alokasi beberapa Pos Budget Global sekaligus secara atomik.
   Future<void> saveBulkPocketAllocations({
-    required int walletId,
+    int? walletId,
     required Map<int, int> targetBalanceByPocketId,
   }) async {
     await _db.transaction(() async {
@@ -232,14 +248,14 @@ class WalletActions {
           walletId: walletId,
           pocketId: entry.key,
           targetBalance: entry.value,
-          note: 'Atur alokasi budget saku',
+          note: 'Atur alokasi budget global',
         );
       }
     });
   }
 
-  Future<bool> deleteOrArchivePocket(int walletId, int pocketId) =>
-      _db.deleteOrArchivePocket(walletId, pocketId);
+  Future<bool> deleteOrArchivePocket(int pocketId) =>
+      _db.deleteOrArchivePocket(pocketId);
 }
 
 String walletTypeLabel(String type) => switch (type) {

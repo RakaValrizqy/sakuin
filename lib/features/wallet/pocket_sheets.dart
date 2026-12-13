@@ -31,7 +31,7 @@ const pocketPresets = [
 
 Future<int?> showPocketFormSheet(
   BuildContext context, {
-  required int walletId,
+  int? walletId,
   required int unallocatedBalance,
   PocketWithBalance? existing,
   PocketPreset? initialPreset,
@@ -51,13 +51,13 @@ Future<int?> showPocketFormSheet(
 
 class _PocketFormSheet extends ConsumerStatefulWidget {
   const _PocketFormSheet({
-    required this.walletId,
+    this.walletId,
     required this.unallocatedBalance,
     this.existing,
     this.initialPreset,
   });
 
-  final int walletId;
+  final int? walletId;
   final int unallocatedBalance;
   final PocketWithBalance? existing;
   final PocketPreset? initialPreset;
@@ -149,12 +149,12 @@ class _PocketFormSheetState extends ConsumerState<_PocketFormSheet> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              isEdit ? 'Edit Pos Budget' : 'Buat Pos Budget di Saku',
+              isEdit ? 'Edit Pos Budget Global' : 'Buat Pos Budget Global',
               style: tt.headlineSmall,
             ),
             const SizedBox(height: 6),
             Text(
-              'Bagi saldo saku ini ke pos terpisah tanpa mengubah total saldo saku.',
+              'Alokasikan sebagian Total Saldo Aktif ke amplop ini — bisa dipakai bayar dari dompet mana saja.',
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
             const SizedBox(height: 12),
@@ -354,8 +354,8 @@ class _PocketFormSheetState extends ConsumerState<_PocketFormSheet> {
 /// dan bar proporsi real-time.
 Future<bool?> showBulkAllocateSheet(
   BuildContext context, {
-  required int walletId,
-  required String walletName,
+  int? walletId,
+  String walletName = 'Total Saldo Aktif',
   required int totalWalletBalance,
   required List<PocketWithBalance> pockets,
 }) {
@@ -378,13 +378,13 @@ Future<bool?> showBulkAllocateSheet(
 
 class _BulkAllocateSheet extends ConsumerStatefulWidget {
   const _BulkAllocateSheet({
-    required this.walletId,
+    this.walletId,
     required this.walletName,
     required this.totalWalletBalance,
     required this.pockets,
   });
 
-  final int walletId;
+  final int? walletId;
   final String walletName;
   final int totalWalletBalance;
   final List<PocketWithBalance> pockets;
@@ -802,11 +802,11 @@ class _BulkAllocateSheetState extends ConsumerState<_BulkAllocateSheet> {
   }
 }
 
-/// Sheet untuk alokasi manual (Saldo Bebas <-> Pos) atau transfer antar Pos di dalam saku yang sama.
+/// Sheet untuk alokasi manual (Saldo Bebas Global <-> Pos) atau pindah jatah antar Pos Budget Global.
 Future<bool?> showPocketAllocateSheet(
   BuildContext context, {
-  required int walletId,
-  required String walletName,
+  int? walletId,
+  String walletName = 'Pos Budget Global',
   required int unallocatedBalance,
   required List<PocketWithBalance> pockets,
   int? initialFromPocketId,
@@ -829,7 +829,7 @@ Future<bool?> showPocketAllocateSheet(
 
 class _PocketAllocateSheet extends ConsumerStatefulWidget {
   const _PocketAllocateSheet({
-    required this.walletId,
+    this.walletId,
     required this.walletName,
     required this.unallocatedBalance,
     required this.pockets,
@@ -837,7 +837,7 @@ class _PocketAllocateSheet extends ConsumerStatefulWidget {
     this.initialToPocketId,
   });
 
-  final int walletId;
+  final int? walletId;
   final String walletName;
   final int unallocatedBalance;
   final List<PocketWithBalance> pockets;

@@ -340,7 +340,6 @@ void main() {
           .into(db.walletPockets)
           .insert(
             WalletPocketsCompanion.insert(
-              walletId: mandiriId,
               name: 'Uang Harian',
               icon: 'food',
               color: 0xFFEA580C,
@@ -350,7 +349,6 @@ void main() {
           .into(db.walletPockets)
           .insert(
             WalletPocketsCompanion.insert(
-              walletId: mandiriId,
               name: 'Tabungan',
               icon: 'savings',
               color: 0xFF15803D,
@@ -380,7 +378,7 @@ void main() {
         pockets.firstWhere((p) => p.pocket.id == tabunganId).balance,
         300000,
       );
-      expect(await db.getWalletUnallocatedBalance(mandiriId), 0);
+      expect(await db.getGlobalUnallocatedBalance(), 1000000);
       expect((await db.getWalletWithBalance(mandiriId))?.balance, 500000);
 
       // 2. Transfer antar budget di saku yang sama (Harian -> Tabungan 50k)
@@ -441,7 +439,7 @@ void main() {
         125000,
       );
       expect((await db.getWalletWithBalance(mandiriId))?.balance, 575000);
-      expect(await db.getWalletUnallocatedBalance(mandiriId), 0);
+      expect(await db.getGlobalUnallocatedBalance(), 897500);
 
       // 5. Backup & Restore v2 mempertahankan seluruh pos budget & saldonya
       final backupSvc = BackupService(db);
@@ -463,61 +461,55 @@ void main() {
       );
     });
 
-    test(
-      'watchAllActivePockets mengabaikan pos dari dompet yang sudah diarsipkan',
-      () async {
-        final aktifId = await createWallet('Mandiri', 500000);
-        final arsipId = await createWallet('Dompet Lama', 800000);
+    test('consolidatePocketsToGlobal mengarsipkan pos dari dompet arsip dan menggabungkan pos aktif', () async {
+      final aktifId = await createWallet('Mandiri', 500000);
+      final arsipId = await createWallet('Dompet Lama', 800000);
 
-        final tabAktifId = await db
-            .into(db.walletPockets)
-            .insert(
-              WalletPocketsCompanion.insert(
-                walletId: aktifId,
-                name: 'Tabungan',
-                icon: 'savings',
-                color: 0xFF15803D,
-              ),
-            );
-        final tabArsipId = await db
-            .into(db.walletPockets)
-            .insert(
-              WalletPocketsCompanion.insert(
-                walletId: arsipId,
-                name: 'Tabungan',
-                icon: 'savings',
-                color: 0xFF15803D,
-              ),
-            );
+      final tabAktifId = await db
+          .into(db.walletPockets)
+          .insert(
+            WalletPocketsCompanion.insert(
+              walletId: Value(aktifId),
+              name: 'Tabungan',
+              icon: 'savings',
+              color: 0xFF15803D,
+            ),
+          );
+      final tabArsipId = await db
+          .into(db.walletPockets)
+          .insert(
+            WalletPocketsCompanion.insert(
+              walletId: Value(arsipId),
+              name: 'Tabungan',
+              icon: 'savings',
+              color: 0xFF15803D,
+            ),
+          );
 
-        await db.allocateOrMovePocket(
-          walletId: aktifId,
-          fromPocketId: null,
-          toPocketId: tabAktifId,
-          amount: 300000,
-        );
-        await db.allocateOrMovePocket(
-          walletId: arsipId,
-          fromPocketId: null,
-          toPocketId: tabArsipId,
-          amount: 600000,
-        );
+      await db.allocateOrMovePocket(
+        walletId: aktifId,
+        fromPocketId: null,
+        toPocketId: tabAktifId,
+        amount: 300000,
+      );
+      await db.allocateOrMovePocket(
+        walletId: arsipId,
+        fromPocketId: null,
+        toPocketId: tabArsipId,
+        amount: 600000,
+      );
 
-        // Sebelum diarsipkan, kedua pos Tabungan masuk (total 900 rb)
-        var activePockets = await db.watchAllActivePockets().first;
-        expect(activePockets.length, 2);
+      // Arsipkan Dompet Lama lalu konsolidasi ke Global -> hanya Tabungan aktif (300 rb) yang bertahan
+      await (db.update(db.wallets)..where((w) => w.id.equals(arsipId))).write(
+        const WalletsCompanion(isArchived: Value(true)),
+      );
+      await db.consolidatePocketsToGlobal();
 
-        // Arsipkan Dompet Lama -> hanya pos dari Mandiri (300 rb) yang boleh muncul
-        await (db.update(db.wallets)..where((w) => w.id.equals(arsipId))).write(
-          const WalletsCompanion(isArchived: Value(true)),
-        );
-
-        activePockets = await db.watchAllActivePockets().first;
-        expect(activePockets.length, 1);
-        expect(activePockets.first.pocket.walletId, aktifId);
-        expect(activePockets.first.balance, 300000);
-      },
-    );
+      final activePockets = await db.watchAllActivePockets().first;
+      expect(activePockets.length, 1);
+      expect(activePockets.first.pocket.walletId, isNull);
+      expect(activePockets.first.balance, 300000);
+    });
   });
 
   group('Pecah Transaksi (Split Komponen) & Antrean QRIS', () {

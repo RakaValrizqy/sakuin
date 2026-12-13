@@ -36,12 +36,7 @@ class DebtDetailScreen extends ConsumerWidget {
   ) async {
     final cached = ref.read(allActivePocketsProvider).valueOrNull;
     if (cached != null && cached.isNotEmpty) return cached;
-    final db = ref.read(appDatabaseProvider);
-    final result = <PocketWithBalance>[];
-    for (final w in wallets) {
-      result.addAll(await db.getPocketsForWallet(w.wallet.id));
-    }
-    return result;
+    return ref.read(appDatabaseProvider).getActivePockets();
   }
 
   Future<List<Category>> _loadExpenseCategories(WidgetRef ref) async {
@@ -156,9 +151,7 @@ class DebtDetailScreen extends ConsumerWidget {
           final selectedWallet = wallets
               .where((w) => w.wallet.id == walletId)
               .firstOrNull;
-          final walletPockets = allPockets
-              .where((p) => p.pocket.walletId == walletId)
-              .toList();
+          final walletPockets = allPockets;
           if (pocketId != null &&
               !walletPockets.any((p) => p.pocket.id == pocketId)) {
             pocketId = null;

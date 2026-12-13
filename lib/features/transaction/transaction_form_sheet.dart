@@ -400,35 +400,14 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
       return;
     }
     if (_type == 'transfer') {
-      if (_toWalletId == null) {
+      if (_toWalletId == null || _toWalletId == _walletId) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Pilih dompet tujuan untuk transfer')),
-        );
-        return;
-      }
-      if (_toWalletId == _walletId) {
-        if (widget.existing != null || _pocketId == _toPocketId) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Pilih dompet tujuan berbeda, atau pilih pos budget asal & tujuan yang berbeda di saku yang sama',
-              ),
+          const SnackBar(
+            content: Text(
+              'Pilih dompet asal & tujuan yang berbeda. Untuk pindah jatah pos, gunakan tombol "Pindah" di tab Dompet.',
             ),
-          );
-          return;
-        }
-        setState(() => _saving = true);
-        await ref
-            .read(walletActionsProvider)
-            .allocateOrMovePocket(
-              walletId: _walletId!,
-              fromPocketId: _pocketId,
-              toPocketId: _toPocketId,
-              amount: amount,
-              note: _noteCtrl.text.trim(),
-            );
-        AppHaptics.medium(ref.read(settingsProvider).hapticsEnabled);
-        if (mounted) Navigator.of(context).pop(true);
+          ),
+        );
         return;
       }
     }
@@ -437,6 +416,9 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
     final fee = _type == 'transfer' && _feeCtrl.text.trim().isNotEmpty
         ? (AmountParser.parse(_feeCtrl.text) ?? 0)
         : 0;
+    final effectiveTransferPocketId = (_type == 'transfer' && fee > 0)
+        ? _pocketId
+        : null;
 
     await ref
         .read(transactionActionsProvider)
@@ -447,8 +429,8 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
           walletId: _walletId!,
           categoryId: _type == 'transfer' ? null : _categoryId,
           toWalletId: _type == 'transfer' ? _toWalletId : null,
-          pocketId: _pocketId,
-          toPocketId: _type == 'transfer' ? _toPocketId : null,
+          pocketId: _type == 'transfer' ? effectiveTransferPocketId : _pocketId,
+          toPocketId: _type == 'transfer' ? effectiveTransferPocketId : null,
           fee: fee,
           note: _noteCtrl.text.trim(),
           itemName: _type == 'transfer' ? null : _itemCtrl.text.trim(),
@@ -459,34 +441,29 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
 
     AppHaptics.medium(ref.read(settingsProvider).hapticsEnabled);
 
-    // Jika pemasukan baru di saku yang memiliki pos budget dan mode Bagi Persentase aktif,
-    // langsung tampilkan sheet pembagian persentase ke tiap pos + kategori Belum Dialokasikan.
+    // Jika pemasukan baru & ada Pos Budget Global & mode Bagi Persentase aktif,
+    // langsung tampilkan sheet pembagian persentase ke tiap Pos Global + Belum Dialokasikan.
     if (mounted &&
         _type == 'income' &&
         widget.existing == null &&
         _pocketId == null &&
         _splitIncomeByPercent) {
-      final walletPockets =
-          ref
-              .read(allActivePocketsProvider)
-              .valueOrNull
-              ?.where((p) => p.pocket.walletId == _walletId)
-              .toList() ??
-          const [];
-      if (walletPockets.isNotEmpty) {
+      final globalPockets =
+          ref.read(allActivePocketsProvider).valueOrNull ?? const [];
+      if (globalPockets.isNotEmpty) {
         final walletName =
             wallets
                 .where((w) => w.wallet.id == _walletId)
                 .firstOrNull
                 ?.wallet
                 .name ??
-            'Saku';
+            'Dompet';
         await showIncomePercentageAllocationSheet(
           context,
-          walletId: _walletId!,
+          walletId: _walletId,
           walletName: walletName,
           incomeAmount: amount,
-          pockets: walletPockets,
+          pockets: globalPockets,
           incomeTitle: _itemCtrl.text.trim(),
         );
       }
@@ -531,18 +508,14 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
           : wallets.first.wallet.id;
     }
 
-    final walletPockets = allPockets
-        .where((p) => p.pocket.walletId == _walletId)
-        .toList();
-    final toWalletPockets = allPockets
-        .where((p) => p.pocket.walletId == _toWalletId)
-        .toList();
+    // Pos Budget bersifat Global: semua amplop aktif dapat dipakai dari dompet mana saja
+    final walletPockets = allPockets;
     if (_pocketId != null &&
         !walletPockets.any((p) => p.pocket.id == _pocketId)) {
       _pocketId = null;
     }
     if (_toPocketId != null &&
-        !toWalletPockets.any((p) => p.pocket.id == _toPocketId)) {
+        !walletPockets.any((p) => p.pocket.id == _toPocketId)) {
       _toPocketId = null;
     }
 
@@ -918,7 +891,6 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                             AppHaptics.selection(haptics);
                             setState(() {
                               _walletId = wb.wallet.id;
-                              _pocketId = null;
                             });
                           },
                         ),
@@ -1008,8 +980,8 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                     const SizedBox(height: 12),
                     Text(
                       _type == 'income' && !isEdit
-                          ? 'Alokasi Pos Budget Saku'
-                          : 'Pos Budget Saku (opsional)',
+                          ? 'Alokasi Pos Budget Global'
+                          : 'Pos Budget Global (opsional)',
                       style: tt.labelMedium,
                     ),
                     const SizedBox(height: 8),
@@ -1115,37 +1087,11 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                           selected: _walletId == wb.wallet.id,
                           onSelected: (_) {
                             AppHaptics.selection(haptics);
-                            setState(() {
-                              _walletId = wb.wallet.id;
-                              _pocketId = null;
-                            });
+                            setState(() => _walletId = wb.wallet.id);
                           },
                         ),
                     ],
                   ),
-                  if (walletPockets.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text('Dari Pos Budget', style: tt.labelSmall),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        ChoiceChip(
-                          label: const Text('Saldo Bebas'),
-                          selected: _pocketId == null,
-                          onSelected: (_) => setState(() => _pocketId = null),
-                        ),
-                        for (final p in walletPockets)
-                          ChoiceChip(
-                            label: Text(p.pocket.name),
-                            selected: _pocketId == p.pocket.id,
-                            onSelected: (_) =>
-                                setState(() => _pocketId = p.pocket.id),
-                          ),
-                      ],
-                    ),
-                  ],
                   const SizedBox(height: 12),
                   Text('Ke Dompet', style: tt.labelMedium),
                   const SizedBox(height: 8),
@@ -1159,49 +1105,51 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                           selected: _toWalletId == wb.wallet.id,
                           onSelected: (_) {
                             AppHaptics.selection(haptics);
-                            setState(() {
-                              _toWalletId = wb.wallet.id;
-                              _toPocketId = null;
-                            });
+                            setState(() => _toWalletId = wb.wallet.id);
                           },
                         ),
                     ],
                   ),
-                  if (toWalletPockets.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text('Ke Pos Budget', style: tt.labelSmall),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        ChoiceChip(
-                          label: const Text('Saldo Bebas'),
-                          selected: _toPocketId == null,
-                          onSelected: (_) => setState(() => _toPocketId = null),
-                        ),
-                        for (final p in toWalletPockets)
-                          ChoiceChip(
-                            label: Text(p.pocket.name),
-                            selected: _toPocketId == p.pocket.id,
-                            onSelected: (_) =>
-                                setState(() => _toPocketId = p.pocket.id),
-                          ),
-                      ],
-                    ),
-                  ],
                   if (_toWalletId != _walletId) ...[
                     const SizedBox(height: 12),
                     TextField(
                       controller: _feeCtrl,
                       keyboardType: TextInputType.number,
                       inputFormatters: [ThousandsSeparatorInputFormatter()],
+                      onChanged: (_) => setState(() {}),
                       decoration: const InputDecoration(
                         labelText: 'Biaya admin transfer (opsional)',
                         prefixText: 'Rp ',
                         hintText: '2.500',
                       ),
                     ),
+                    if ((AmountParser.parse(_feeCtrl.text) ?? 0) > 0 &&
+                        walletPockets.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        'Potong biaya admin dari Pos Budget (opsional)',
+                        style: tt.labelSmall,
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          ChoiceChip(
+                            label: const Text('Saldo Bebas Global'),
+                            selected: _pocketId == null,
+                            onSelected: (_) => setState(() => _pocketId = null),
+                          ),
+                          for (final p in walletPockets)
+                            ChoiceChip(
+                              label: Text(p.pocket.name),
+                              selected: _pocketId == p.pocket.id,
+                              onSelected: (_) =>
+                                  setState(() => _pocketId = p.pocket.id),
+                            ),
+                        ],
+                      ),
+                    ],
                   ],
                 ],
                 const SizedBox(height: 14),

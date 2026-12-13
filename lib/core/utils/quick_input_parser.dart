@@ -109,18 +109,11 @@ class QuickInputParser {
       }
     }
 
-    // 5. Cocokkan nama Pos Budget (prioritas di dompet yang cocok jika ada)
+    // 5. Cocokkan nama Pos Budget Global (berlaku lintas semua dompet)
     int? matchedPocketId;
     String? matchedPocketName;
-    final candidatePockets = matchedWalletId != null
-        ? [
-            ...pockets.where((p) => p.pocket.walletId == matchedWalletId),
-            ...pockets.where((p) => p.pocket.walletId != matchedWalletId),
-          ]
-        : [...pockets];
-    candidatePockets.sort(
-      (a, b) => b.pocket.name.length.compareTo(a.pocket.name.length),
-    );
+    final candidatePockets = [...pockets]
+      ..sort((a, b) => b.pocket.name.length.compareTo(a.pocket.name.length));
 
     for (final p in candidatePockets) {
       final pName = p.pocket.name.trim();
@@ -137,28 +130,6 @@ class QuickInputParser {
         }
       }
       if (matchedPocketId != null) break;
-    }
-
-    // Pastikan jika dompet terpilih dan pos terpilih berbeda dompet, cari pos bernama sama di dompet terpilih
-    if (matchedWalletId != null && matchedPocketId != null) {
-      final currentPocket = pockets
-          .where((p) => p.pocket.id == matchedPocketId)
-          .firstOrNull;
-      if (currentPocket != null &&
-          currentPocket.pocket.walletId != matchedWalletId) {
-        final sameNameInWallet = pockets
-            .where(
-              (p) =>
-                  p.pocket.walletId == matchedWalletId &&
-                  p.pocket.name.trim().toLowerCase() ==
-                      currentPocket.pocket.name.trim().toLowerCase(),
-            )
-            .firstOrNull;
-        if (sameNameInWallet != null) {
-          matchedPocketId = sameNameInWallet.pocket.id;
-          matchedPocketName = sameNameInWallet.pocket.name;
-        }
-      }
     }
 
     // 6. Bersihkan sisa teks sebagai Nama Item
@@ -257,11 +228,7 @@ class QuickInputParser {
     }
     if (matchedPocketId != null) {
       final pObj = pockets
-          .where(
-            (p) =>
-                p.pocket.id == matchedPocketId &&
-                p.pocket.walletId == matchedWalletId,
-          )
+          .where((p) => p.pocket.id == matchedPocketId)
           .firstOrNull;
       if (pObj != null) {
         matchedPocketName = pObj.pocket.name;

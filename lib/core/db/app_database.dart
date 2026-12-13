@@ -38,7 +38,9 @@ class Categories extends Table {
 @TableIndex(name: 'idx_wallet_pockets_wallet_id', columns: {#walletId})
 class WalletPockets extends Table {
   IntColumn get id => integer().autoIncrement()();
-  IntColumn get walletId => integer().references(Wallets, #id)();
+
+  /// Di v6+ bernilai null karena Pos Budget bersifat Global (lintas semua dompet, gaya YNAB).
+  IntColumn get walletId => integer().nullable().references(Wallets, #id)();
   TextColumn get name => text()();
   TextColumn get icon => text()();
   IntColumn get color => integer()();
@@ -52,7 +54,9 @@ class WalletPockets extends Table {
 @TableIndex(name: 'idx_pocket_alloc_to', columns: {#toPocketId})
 class PocketAllocations extends Table {
   IntColumn get id => integer().autoIncrement()();
-  IntColumn get walletId => integer().references(Wallets, #id)();
+
+  /// Di v6+ bernilai null karena Alokasi Pos Budget bersifat Global.
+  IntColumn get walletId => integer().nullable().references(Wallets, #id)();
   @ReferenceName('outgoingAllocations')
   IntColumn get fromPocketId =>
       integer().nullable().references(WalletPockets, #id)();
@@ -490,7 +494,7 @@ class AppDatabase extends _$AppDatabase {
   /// dan tambahkan langkah migrasi non-destruktif di [migration.onUpgrade]
   /// agar update APK tanpa uninstall tetap mempertahankan seluruh data pengguna.
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -554,6 +558,68 @@ class AppDatabase extends _$AppDatabase {
         await customStatement(
           'CREATE INDEX IF NOT EXISTS idx_debt_payments_pocket_id ON debt_payments (pocket_id)',
         );
+      }
+      if (from < 6) {
+        // Migrasi v5 -> v6: Pos Budget menjadi Global (Amplop Gaya YNAB)
+        // 1) Bangun ulang wallet_pockets & pocket_allocations agar wallet_id bersifat NULLABLE
+        //    (pada onUpgrade, PRAGMA foreign_keys masih OFF sebelum beforeOpen dijalankan).
+        await customStatement('''
+          CREATE TABLE wallet_pockets_v6 (
+            id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+            wallet_id INTEGER NULL REFERENCES wallets (id),
+            name TEXT NOT NULL,
+            icon TEXT NOT NULL,
+            color INTEGER NOT NULL,
+            target_amount INTEGER NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0, 1))
+          )
+        ''');
+        await customStatement('''
+          INSERT INTO wallet_pockets_v6 (id, wallet_id, name, icon, color, target_amount, sort_order, is_archived)
+          SELECT id, wallet_id, name, icon, color, target_amount, sort_order, is_archived FROM wallet_pockets
+        ''');
+        await customStatement('DROP TABLE wallet_pockets');
+        await customStatement(
+          'ALTER TABLE wallet_pockets_v6 RENAME TO wallet_pockets',
+        );
+
+        await customStatement('''
+          CREATE TABLE pocket_allocations_v6 (
+            id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+            wallet_id INTEGER NULL REFERENCES wallets (id),
+            from_pocket_id INTEGER NULL REFERENCES wallet_pockets (id),
+            to_pocket_id INTEGER NULL REFERENCES wallet_pockets (id),
+            amount INTEGER NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL
+          )
+        ''');
+        await customStatement('''
+          INSERT INTO pocket_allocations_v6 (id, wallet_id, from_pocket_id, to_pocket_id, amount, note, created_at)
+          SELECT id, wallet_id, from_pocket_id, to_pocket_id, amount, note, created_at FROM pocket_allocations
+        ''');
+        await customStatement('DROP TABLE pocket_allocations');
+        await customStatement(
+          'ALTER TABLE pocket_allocations_v6 RENAME TO pocket_allocations',
+        );
+
+        await customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_wallet_pockets_wallet_id ON wallet_pockets (wallet_id)',
+        );
+        await customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_pocket_alloc_wallet_id ON pocket_allocations (wallet_id)',
+        );
+        await customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_pocket_alloc_from ON pocket_allocations (from_pocket_id)',
+        );
+        await customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_pocket_alloc_to ON pocket_allocations (to_pocket_id)',
+        );
+
+        // 2) Gabungkan pos bernama sama lintas saku aktif menjadi 1 Pos Budget Global
+        //    tanpa kehilangan 1 rupiah pun dari saldo maupun riwayat transaksi.
+        await consolidatePocketsToGlobal();
       }
     },
     beforeOpen: (details) async {
@@ -722,7 +788,7 @@ FROM wallet_pockets p
   PocketWithBalance _mapPocketBalanceRow(QueryRow r) {
     final pocket = WalletPocket(
       id: r.read<int>('id'),
-      walletId: r.read<int>('wallet_id'),
+      walletId: r.readNullable<int>('wallet_id'),
       name: r.read<String>('name'),
       icon: r.read<String>('icon'),
       color: r.read<int>('color'),
@@ -733,29 +799,109 @@ FROM wallet_pockets p
     return PocketWithBalance(pocket: pocket, balance: r.read<int>('balance'));
   }
 
-  Stream<List<PocketWithBalance>> watchPocketsForWallet(
-    int walletId, {
-    bool includeArchived = false,
-  }) {
-    final archSql = includeArchived ? '' : 'AND p.is_archived = 0';
-    return customSelect(
-      '$_pocketBalanceSql WHERE p.wallet_id = ? $archSql ORDER BY p.sort_order ASC, p.id ASC',
-      variables: [Variable.withInt(walletId)],
-      readsFrom: {
-        walletPockets,
-        pocketAllocations,
-        transactions,
-        debts,
-        debtPayments,
-      },
-    ).watch().map((rows) => rows.map(_mapPocketBalanceRow).toList());
+  /// Gabungkan seluruh Pos Budget per-saku (skema lama v2-v5) menjadi
+  /// Pos Budget Global (gaya YNAB, 1 amplop unik per nama) secara idempoten
+  /// tanpa kehilangan 1 rupiah pun dari saldo maupun riwayat transaksi.
+  Future<void> consolidatePocketsToGlobal() async {
+    // 1. Arsipkan pos yang sebelumnya menempel di dompet arsip agar tidak mencampuri pos aktif.
+    await customStatement('''
+      UPDATE wallet_pockets
+      SET is_archived = 1
+      WHERE wallet_id IS NOT NULL
+        AND wallet_id IN (SELECT id FROM wallets WHERE is_archived = 1)
+    ''');
+
+    // 2. Kelompokkan pos aktif berdasarkan nama ternormalisasi.
+    final activeRows = await customSelect('''
+      SELECT id, name, target_amount, sort_order
+      FROM wallet_pockets
+      WHERE is_archived = 0
+      ORDER BY sort_order ASC, id ASC
+    ''').get();
+
+    final grouped = <String, List<QueryRow>>{};
+    for (final r in activeRows) {
+      final rawName = r.read<String>('name');
+      final key = normalizeItemName(rawName);
+      if (key.isEmpty) continue;
+      grouped.putIfAbsent(key, () => []).add(r);
+    }
+
+    var sortIdx = 0;
+    for (final entry in grouped.entries) {
+      final group = entry.value;
+      final canonicalId = group.first.read<int>('id');
+      var mergedTarget = 0;
+      var hasTarget = false;
+      for (final r in group) {
+        final t = r.readNullable<int>('target_amount');
+        if (t != null && t > 0) {
+          mergedTarget += t;
+          hasTarget = true;
+        }
+      }
+
+      if (group.length > 1) {
+        for (var i = 1; i < group.length; i++) {
+          final dupId = group[i].read<int>('id');
+          await customStatement(
+            'UPDATE transactions SET pocket_id = ? WHERE pocket_id = ?',
+            [canonicalId, dupId],
+          );
+          await customStatement(
+            'UPDATE transactions SET to_pocket_id = ? WHERE to_pocket_id = ?',
+            [canonicalId, dupId],
+          );
+          await customStatement(
+            'UPDATE pocket_allocations SET from_pocket_id = ? WHERE from_pocket_id = ?',
+            [canonicalId, dupId],
+          );
+          await customStatement(
+            'UPDATE pocket_allocations SET to_pocket_id = ? WHERE to_pocket_id = ?',
+            [canonicalId, dupId],
+          );
+          await customStatement(
+            'UPDATE debts SET pocket_id = ? WHERE pocket_id = ?',
+            [canonicalId, dupId],
+          );
+          await customStatement(
+            'UPDATE debt_payments SET pocket_id = ? WHERE pocket_id = ?',
+            [canonicalId, dupId],
+          );
+          await customStatement(
+            'UPDATE item_memory SET last_pocket_id = ? WHERE last_pocket_id = ?',
+            [canonicalId, dupId],
+          );
+          await customStatement(
+            'UPDATE merchant_memory SET last_pocket_id = ? WHERE last_pocket_id = ?',
+            [canonicalId, dupId],
+          );
+          await customStatement('DELETE FROM wallet_pockets WHERE id = ?', [
+            dupId,
+          ]);
+        }
+      }
+
+      await customStatement(
+        'UPDATE wallet_pockets SET wallet_id = NULL, target_amount = ?, sort_order = ? WHERE id = ?',
+        [hasTarget ? mergedTarget : null, sortIdx, canonicalId],
+      );
+      sortIdx++;
+    }
+
+    // 3. Bersihkan self-loop alokasi & lepaskan ikatan wallet_id agar semua pos/alokasi bersifat global.
+    await customStatement('''
+      DELETE FROM pocket_allocations
+      WHERE from_pocket_id IS NOT NULL AND from_pocket_id = to_pocket_id
+    ''');
+    await customStatement('UPDATE wallet_pockets SET wallet_id = NULL');
+    await customStatement('UPDATE pocket_allocations SET wallet_id = NULL');
   }
 
   Stream<List<PocketWithBalance>> watchAllActivePockets() {
     return customSelect(
-      '$_pocketBalanceSql INNER JOIN wallets w ON w.id = p.wallet_id WHERE p.is_archived = 0 AND w.is_archived = 0 ORDER BY p.wallet_id ASC, p.sort_order ASC, p.id ASC',
+      '$_pocketBalanceSql WHERE p.is_archived = 0 ORDER BY p.sort_order ASC, p.id ASC',
       readsFrom: {
-        wallets,
         walletPockets,
         pocketAllocations,
         transactions,
@@ -765,33 +911,66 @@ FROM wallet_pockets p
     ).watch().map((rows) => rows.map(_mapPocketBalanceRow).toList());
   }
 
-  Future<List<PocketWithBalance>> getPocketsForWallet(
-    int walletId, {
+  Future<List<PocketWithBalance>> getActivePockets({
     bool includeArchived = false,
   }) async {
-    final archSql = includeArchived ? '' : 'AND p.is_archived = 0';
+    final whereSql = includeArchived ? '' : 'WHERE p.is_archived = 0';
     final rows = await customSelect(
-      '$_pocketBalanceSql WHERE p.wallet_id = ? $archSql ORDER BY p.sort_order ASC, p.id ASC',
-      variables: [Variable.withInt(walletId)],
+      '$_pocketBalanceSql $whereSql ORDER BY p.sort_order ASC, p.id ASC',
     ).get();
     return rows.map(_mapPocketBalanceRow).toList();
   }
 
-  Future<int> getWalletUnallocatedBalance(int walletId) async {
-    final wb = await getWalletWithBalance(walletId);
-    if (wb == null) return 0;
-    final pockets = await getPocketsForWallet(walletId, includeArchived: true);
-    var allocated = 0;
-    for (final p in pockets) {
-      allocated += p.balance;
-    }
-    return wb.balance - allocated;
+  /// Alias kompatibilitas: di v6+ semua Pos Budget bersifat Global (tidak terikat 1 dompet).
+  Stream<List<PocketWithBalance>> watchPocketsForWallet(
+    int walletId, {
+    bool includeArchived = false,
+  }) {
+    if (!includeArchived) return watchAllActivePockets();
+    return customSelect(
+      '$_pocketBalanceSql ORDER BY p.sort_order ASC, p.id ASC',
+      readsFrom: {
+        walletPockets,
+        pocketAllocations,
+        transactions,
+        debts,
+        debtPayments,
+      },
+    ).watch().map((rows) => rows.map(_mapPocketBalanceRow).toList());
   }
 
-  /// Alokasi manual (dari Saldo Bebas ke Pos, atau tarik kembali ke Saldo Bebas)
-  /// maupun transfer antar Pos di dalam saku yang sama.
+  /// Alias kompatibilitas: mengembalikan seluruh Pos Budget Global.
+  Future<List<PocketWithBalance>> getPocketsForWallet(
+    int walletId, {
+    bool includeArchived = false,
+  }) => getActivePockets(includeArchived: includeArchived);
+
+  /// Saldo Bebas Global (Belum Dialokasikan) = Total Saldo Dompet Aktif (includeInTotal)
+  /// dikurangi Total Saldo Seluruh Pos Budget Global Aktif.
+  Future<int> getGlobalUnallocatedBalance() async {
+    final activeWallets = await getWalletsWithBalances();
+    var totalWalletBalance = 0;
+    for (final wb in activeWallets) {
+      if (wb.wallet.includeInTotal) {
+        totalWalletBalance += wb.balance;
+      }
+    }
+    final activePockets = await getActivePockets();
+    var allocated = 0;
+    for (final p in activePockets) {
+      allocated += p.balance;
+    }
+    return totalWalletBalance - allocated;
+  }
+
+  /// Alias kompatibilitas; mengembalikan Saldo Bebas Global.
+  Future<int> getWalletUnallocatedBalance(int walletId) =>
+      getGlobalUnallocatedBalance();
+
+  /// Alokasi manual (dari Saldo Bebas Global ke Pos, atau tarik kembali ke Saldo Bebas)
+  /// maupun pemindahan jatah antar Pos Budget Global.
   Future<int> allocateOrMovePocket({
-    required int walletId,
+    int? walletId,
     int? fromPocketId,
     int? toPocketId,
     required int amount,
@@ -802,7 +981,7 @@ FROM wallet_pockets p
     }
     return into(pocketAllocations).insert(
       PocketAllocationsCompanion.insert(
-        walletId: walletId,
+        walletId: Value(walletId),
         fromPocketId: Value(fromPocketId),
         toPocketId: Value(toPocketId),
         amount: amount,
@@ -812,14 +991,14 @@ FROM wallet_pockets p
     );
   }
 
-  /// Atur saldo Pos secara manual langsung ke angka target (selisihnya diambil/dikembalikan ke Saldo Bebas).
+  /// Atur saldo Pos secara manual langsung ke angka target (selisihnya diambil/dikembalikan ke Saldo Bebas Global).
   Future<void> setPocketBalanceManually({
-    required int walletId,
+    int? walletId,
     required int pocketId,
     required int targetBalance,
     String note = 'Alokasi manual',
   }) async {
-    final pockets = await getPocketsForWallet(walletId, includeArchived: true);
+    final pockets = await getActivePockets(includeArchived: true);
     final current =
         pockets.where((p) => p.pocket.id == pocketId).firstOrNull?.balance ?? 0;
     final diff = targetBalance - current;
@@ -843,19 +1022,15 @@ FROM wallet_pockets p
     }
   }
 
-  /// Kembalikan saldo tersisa ke Saldo Bebas lalu hapus jika belum dipakai transaksi, atau arsipkan.
-  Future<bool> deleteOrArchivePocket(int walletId, int pocketId) async {
+  /// Kembalikan saldo tersisa ke Saldo Bebas Global lalu hapus jika belum dipakai riwayat, atau arsipkan.
+  Future<bool> deleteOrArchivePocket(int pocketId) async {
     return transaction(() async {
-      final pockets = await getPocketsForWallet(
-        walletId,
-        includeArchived: true,
-      );
+      final pockets = await getActivePockets(includeArchived: true);
       final current =
           pockets.where((p) => p.pocket.id == pocketId).firstOrNull?.balance ??
           0;
       if (current != 0) {
         await allocateOrMovePocket(
-          walletId: walletId,
           fromPocketId: current > 0 ? pocketId : null,
           toPocketId: current > 0 ? null : pocketId,
           amount: current.abs(),
@@ -904,51 +1079,27 @@ FROM wallet_pockets p
   }
 
   /// Hapus dompet permanen jika tidak punya referensi riwayat, atau arsipkan.
-  /// Membersihkan referensi memori & draf QRIS agar tidak memicu error Foreign Key.
+  /// Membersihkan referensi memori, draf QRIS, serta melepaskan wallet_id pada Pos Global.
   Future<bool> deleteOrArchiveWalletSafe(int walletId) async {
     return transaction(() async {
       final refs = await countWalletReferences(walletId);
       if (refs == 0) {
-        final pocketRows = await (select(
-          walletPockets,
-        )..where((p) => p.walletId.equals(walletId))).get();
-        final pocketIds = pocketRows.map((p) => p.id).toList();
-
-        await (update(
-          itemMemory,
-        )..where((m) => m.lastWalletId.equals(walletId))).write(
-          const ItemMemoryCompanion(
-            lastWalletId: Value(null),
-            lastPocketId: Value(null),
-          ),
-        );
-        await (update(
-          merchantMemory,
-        )..where((m) => m.lastWalletId.equals(walletId))).write(
-          const MerchantMemoryCompanion(
-            lastWalletId: Value(null),
-            lastPocketId: Value(null),
-          ),
-        );
-        if (pocketIds.isNotEmpty) {
-          await (update(itemMemory)
-                ..where((m) => m.lastPocketId.isIn(pocketIds)))
-              .write(const ItemMemoryCompanion(lastPocketId: Value(null)));
-          await (update(merchantMemory)
-                ..where((m) => m.lastPocketId.isIn(pocketIds)))
-              .write(const MerchantMemoryCompanion(lastPocketId: Value(null)));
-        }
+        await (update(itemMemory)
+              ..where((m) => m.lastWalletId.equals(walletId)))
+            .write(const ItemMemoryCompanion(lastWalletId: Value(null)));
+        await (update(merchantMemory)
+              ..where((m) => m.lastWalletId.equals(walletId)))
+            .write(const MerchantMemoryCompanion(lastWalletId: Value(null)));
         await (update(
           importedQrisDrafts,
         )..where((q) => q.suggestedWalletId.equals(walletId))).write(
           const ImportedQrisDraftsCompanion(suggestedWalletId: Value(null)),
         );
-        await (delete(
-          pocketAllocations,
-        )..where((pa) => pa.walletId.equals(walletId))).go();
-        await (delete(
-          walletPockets,
-        )..where((p) => p.walletId.equals(walletId))).go();
+        await (update(pocketAllocations)
+              ..where((pa) => pa.walletId.equals(walletId)))
+            .write(const PocketAllocationsCompanion(walletId: Value(null)));
+        await (update(walletPockets)..where((p) => p.walletId.equals(walletId)))
+            .write(const WalletPocketsCompanion(walletId: Value(null)));
         await (delete(wallets)..where((w) => w.id.equals(walletId))).go();
         return true;
       }
@@ -959,16 +1110,19 @@ FROM wallet_pockets p
     });
   }
 
-  Stream<List<PocketAllocation>> watchRecentPocketAllocations(
-    int walletId, {
-    int limit = 20,
+  Stream<List<PocketAllocation>> watchRecentGlobalPocketAllocations({
+    int limit = 25,
   }) {
     final q = select(pocketAllocations)
-      ..where((pa) => pa.walletId.equals(walletId))
       ..orderBy([(pa) => OrderingTerm.desc(pa.createdAt)])
       ..limit(limit);
     return q.watch();
   }
+
+  Stream<List<PocketAllocation>> watchRecentPocketAllocations(
+    int walletId, {
+    int limit = 20,
+  }) => watchRecentGlobalPocketAllocations(limit: limit);
 
   // -------------------------------------------------------------------------
   // Categories (ordered by recent usage or sort_order)
@@ -1594,43 +1748,44 @@ FROM wallet_pockets p
     );
   }
 
-  /// Lacak seluruh mutasi yang memengaruhi Saldo Bebas (Belum Dialokasikan) pada suatu dompet,
-  /// sehingga pengguna bisa melihat secara persis transaksi/alokasi mana yang membuat Saldo Bebas
-  /// minus atau tidak sesuai harapan.
-  Future<List<UnallocatedAuditEvent>> getWalletUnallocatedAuditEvents(
-    int walletId,
-  ) async {
-    final wallet = await (select(
-      wallets,
-    )..where((w) => w.id.equals(walletId))).getSingleOrNull();
-    if (wallet == null) return const [];
+  /// Lacak seluruh mutasi yang memengaruhi Saldo Bebas Global (Belum Dialokasikan)
+  /// lintas seluruh dompet aktif (yang termasuk total saldo) & Pos Budget Global aktif.
+  /// Jumlah seluruh `delta` dijamin 100% sama dengan [getGlobalUnallocatedBalance].
+  Future<List<UnallocatedAuditEvent>> getGlobalUnallocatedAuditEvents() async {
+    final activeWallets = await getWalletsWithBalances();
+    final includedWallets = activeWallets
+        .where((w) => w.wallet.includeInTotal && !w.wallet.isArchived)
+        .toList();
+    final includedWalletIds = includedWallets.map((w) => w.wallet.id).toSet();
 
-    final allPockets = await getPocketsForWallet(
-      walletId,
-      includeArchived: true,
-    );
+    final allPockets = await getActivePockets(includeArchived: true);
+    final activePocketIds = allPockets
+        .where((p) => !p.pocket.isArchived)
+        .map((p) => p.pocket.id)
+        .toSet();
     final pocketNames = {
       for (final p in allPockets) p.pocket.id: p.pocket.name,
     };
 
     final events = <UnallocatedAuditEvent>[];
 
-    // 1. Saldo awal dompet
-    if (wallet.initialBalance != 0) {
-      events.add(
-        UnallocatedAuditEvent(
-          kind: 'initial',
-          title: 'Saldo Awal ${wallet.name}',
-          subtitle: 'Modal awal dompet saat dibuat',
-          delta: wallet.initialBalance,
-          timestamp: 0,
-        ),
-      );
+    // 1. Saldo awal seluruh dompet aktif yang termasuk total saldo
+    for (final wb in includedWallets) {
+      if (wb.wallet.initialBalance != 0) {
+        events.add(
+          UnallocatedAuditEvent(
+            kind: 'initial',
+            title: 'Saldo Awal ${wb.wallet.name}',
+            subtitle: 'Modal awal dompet',
+            delta: wb.wallet.initialBalance,
+            timestamp: 0,
+          ),
+        );
+      }
     }
 
-    // 2. Transaksi di dompet ini yang TIDAK memakai Pos Budget (pocket_id IS NULL / to_pocket_id IS NULL)
-    final txRows = await customSelect(
-      '''
+    // 2. Transaksi yang memengaruhi selisih (Dompet Aktif Included - Pos Global Aktif)
+    final txRows = await customSelect('''
       SELECT
         t.id AS t_id, t.type AS t_type, t.amount AS t_amount, t.category_id AS t_category_id,
         t.wallet_id AS t_wallet_id, t.to_wallet_id AS t_to_wallet_id,
@@ -1657,95 +1812,107 @@ FROM wallet_pockets p
       LEFT JOIN categories c ON c.id = t.category_id
       LEFT JOIN wallet_pockets pk ON pk.id = t.pocket_id
       LEFT JOIN wallet_pockets tpk ON tpk.id = t.to_pocket_id
-      WHERE
-        (t.wallet_id = ? AND t.pocket_id IS NULL)
-        OR (t.type = 'transfer' AND t.to_wallet_id = ? AND t.to_pocket_id IS NULL)
       ORDER BY t.occurred_at ASC, t.id ASC
-      ''',
-      variables: [Variable.withInt(walletId), Variable.withInt(walletId)],
-    ).get();
+    ''').get();
 
     for (final row in txRows) {
       final detail = _mapTransactionDetailRow(row);
       final tx = detail.transaction;
-      if (tx.walletId == walletId && tx.pocketId == null) {
-        if (tx.type == 'expense') {
-          final label = (tx.itemName != null && tx.itemName!.trim().isNotEmpty)
-              ? tx.itemName!.trim()
-              : (tx.merchantName != null && tx.merchantName!.trim().isNotEmpty
-                    ? tx.merchantName!.trim()
-                    : (detail.category?.name ?? 'Pengeluaran'));
-          events.add(
-            UnallocatedAuditEvent(
-              kind: 'tx_expense',
-              title: label,
-              subtitle:
-                  'Pengeluaran tanpa Pos Budget${detail.category != null ? ' • ${detail.category!.name}' : ''}',
-              delta: -tx.amount,
-              timestamp: tx.occurredAt,
-              transactionDetail: detail,
-            ),
-          );
-        } else if (tx.type == 'income') {
-          final label = (tx.itemName != null && tx.itemName!.trim().isNotEmpty)
-              ? tx.itemName!.trim()
-              : (detail.category?.name ?? 'Pemasukan');
-          events.add(
-            UnallocatedAuditEvent(
-              kind: 'tx_income',
-              title: label,
-              subtitle:
-                  'Pemasukan ke Saldo Bebas${detail.category != null ? ' • ${detail.category!.name}' : ''}',
-              delta: tx.amount,
-              timestamp: tx.occurredAt,
-              transactionDetail: detail,
-            ),
-          );
-        } else if (tx.type == 'transfer') {
-          final totalOut = tx.amount + tx.fee;
-          events.add(
-            UnallocatedAuditEvent(
-              kind: 'tx_transfer_out',
-              title: 'Transfer ke ${detail.toWallet?.name ?? "Saku lain"}',
-              subtitle: tx.fee > 0
-                  ? 'Keluar dari Saldo Bebas (termasuk admin Rp ${tx.fee})'
-                  : 'Keluar dari Saldo Bebas (tanpa Pos Budget)',
-              delta: -totalOut,
-              timestamp: tx.occurredAt,
-              transactionDetail: detail,
-            ),
-          );
+      var wDelta = 0;
+      var pDelta = 0;
+
+      if (tx.type == 'income') {
+        if (includedWalletIds.contains(tx.walletId)) wDelta += tx.amount;
+        if (tx.pocketId != null && activePocketIds.contains(tx.pocketId)) {
+          pDelta += tx.amount;
+        }
+      } else if (tx.type == 'expense') {
+        if (includedWalletIds.contains(tx.walletId)) wDelta -= tx.amount;
+        if (tx.pocketId != null && activePocketIds.contains(tx.pocketId)) {
+          pDelta -= tx.amount;
+        }
+      } else if (tx.type == 'transfer') {
+        if (includedWalletIds.contains(tx.walletId)) {
+          wDelta -= (tx.amount + tx.fee);
+        }
+        if (tx.toWalletId != null &&
+            includedWalletIds.contains(tx.toWalletId)) {
+          wDelta += tx.amount;
+        }
+        if (tx.pocketId != null && activePocketIds.contains(tx.pocketId)) {
+          pDelta -= (tx.amount + tx.fee);
+        }
+        if (tx.toPocketId != null && activePocketIds.contains(tx.toPocketId)) {
+          pDelta += tx.amount;
         }
       }
-      if (tx.type == 'transfer' &&
-          tx.toWalletId == walletId &&
-          tx.toPocketId == null) {
+
+      final net = wDelta - pDelta;
+      if (net == 0) continue;
+
+      if (tx.type == 'expense') {
+        final label = (tx.itemName != null && tx.itemName!.trim().isNotEmpty)
+            ? tx.itemName!.trim()
+            : (tx.merchantName != null && tx.merchantName!.trim().isNotEmpty
+                  ? tx.merchantName!.trim()
+                  : (detail.category?.name ?? 'Pengeluaran'));
         events.add(
           UnallocatedAuditEvent(
-            kind: 'tx_transfer_in',
-            title: 'Transfer masuk dari ${detail.wallet.name}',
-            subtitle: 'Masuk ke Saldo Bebas (belum dipilih Pos Budget)',
-            delta: tx.amount,
+            kind: 'tx_expense',
+            title: label,
+            subtitle:
+                '${detail.wallet.name} • Tanpa Pos Budget${detail.category != null ? ' • ${detail.category!.name}' : ''}',
+            delta: net,
             timestamp: tx.occurredAt,
             transactionDetail: detail,
-            isIncomingTransferToUnallocated: true,
+          ),
+        );
+      } else if (tx.type == 'income') {
+        final label = (tx.itemName != null && tx.itemName!.trim().isNotEmpty)
+            ? tx.itemName!.trim()
+            : (detail.category?.name ?? 'Pemasukan');
+        events.add(
+          UnallocatedAuditEvent(
+            kind: 'tx_income',
+            title: label,
+            subtitle:
+                '${detail.wallet.name} • Masuk Saldo Bebas${detail.category != null ? ' • ${detail.category!.name}' : ''}',
+            delta: net,
+            timestamp: tx.occurredAt,
+            transactionDetail: detail,
+          ),
+        );
+      } else {
+        events.add(
+          UnallocatedAuditEvent(
+            kind: net > 0 ? 'tx_transfer_in' : 'tx_transfer_out',
+            title:
+                'Transfer ${detail.wallet.name} → ${detail.toWallet?.name ?? "Saku lain"}',
+            subtitle: tx.fee > 0 && net == -tx.fee
+                ? 'Biaya admin transfer dari Saldo Bebas'
+                : 'Selisih transfer antar dompet / pos lama',
+            delta: net,
+            timestamp: tx.occurredAt,
+            transactionDetail: detail,
           ),
         );
       }
     }
 
-    // 3. Alokasi manual dari/ke Saldo Bebas (from_pocket_id IS NULL atau to_pocket_id IS NULL)
-    final allocRows =
-        await (select(pocketAllocations)
-              ..where(
-                (pa) =>
-                    pa.walletId.equals(walletId) &
-                    (pa.fromPocketId.isNull() | pa.toPocketId.isNull()),
-              )
-              ..orderBy([(pa) => OrderingTerm.asc(pa.createdAt)]))
-            .get();
+    // 3. Alokasi manual dari/ke Saldo Bebas Global
+    final allocRows = await (select(
+      pocketAllocations,
+    )..orderBy([(pa) => OrderingTerm.asc(pa.createdAt)])).get();
     for (final pa in allocRows) {
-      if (pa.fromPocketId == null && pa.toPocketId != null) {
+      final fromActive =
+          pa.fromPocketId != null && activePocketIds.contains(pa.fromPocketId);
+      final toActive =
+          pa.toPocketId != null && activePocketIds.contains(pa.toPocketId);
+      final pDelta = (toActive ? pa.amount : 0) - (fromActive ? pa.amount : 0);
+      final net = -pDelta;
+      if (net == 0) continue;
+
+      if (net < 0) {
         final targetName = pocketNames[pa.toPocketId] ?? 'Pos Budget';
         events.add(
           UnallocatedAuditEvent(
@@ -1754,11 +1921,11 @@ FROM wallet_pockets p
             subtitle: pa.note.isNotEmpty
                 ? pa.note
                 : 'Alokasi dari Saldo Bebas ke pos',
-            delta: -pa.amount,
+            delta: net,
             timestamp: pa.createdAt,
           ),
         );
-      } else if (pa.fromPocketId != null && pa.toPocketId == null) {
+      } else {
         final sourceName = pocketNames[pa.fromPocketId] ?? 'Pos Budget';
         events.add(
           UnallocatedAuditEvent(
@@ -1767,27 +1934,35 @@ FROM wallet_pockets p
             subtitle: pa.note.isNotEmpty
                 ? pa.note
                 : 'Dikembalikan ke Saldo Bebas',
-            delta: pa.amount,
+            delta: net,
             timestamp: pa.createdAt,
           ),
         );
       }
     }
 
-    // 4. Hutang/Piutang yang langsung memengaruhi Saldo Bebas (pocket_id IS NULL)
-    final debtRows = await customSelect(
-      '''
-      SELECT d.direction, d.principal, d.note, d.created_at, p.name AS person_name
+    // 4. Hutang/Piutang yang langsung memengaruhi Saldo Bebas Global
+    final debtRows = await customSelect('''
+      SELECT d.direction, d.principal, d.note, d.created_at, d.wallet_id, d.pocket_id, p.name AS person_name
       FROM debts d
       INNER JOIN people p ON p.id = d.person_id
-      WHERE d.wallet_id = ? AND d.pocket_id IS NULL
       ORDER BY d.created_at ASC
-      ''',
-      variables: [Variable.withInt(walletId)],
-    ).get();
+    ''').get();
     for (final r in debtRows) {
       final dir = r.read<String>('direction');
       final principal = r.read<int>('principal');
+      final wId = r.readNullable<int>('wallet_id');
+      final pkId = r.readNullable<int>('pocket_id');
+      final sign = dir == 'i_owe' ? principal : -principal;
+      final wDelta = (wId != null && includedWalletIds.contains(wId))
+          ? sign
+          : 0;
+      final pDelta = (pkId != null && activePocketIds.contains(pkId))
+          ? sign
+          : 0;
+      final net = wDelta - pDelta;
+      if (net == 0) continue;
+
       final person = r.read<String>('person_name');
       final note = r.read<String>('note');
       final isIOwe = dir == 'i_owe';
@@ -1800,27 +1975,35 @@ FROM wallet_pockets p
               : (isIOwe
                     ? 'Masuk ke Saldo Bebas'
                     : 'Keluar dari Saldo Bebas (talangan/pinjaman)'),
-          delta: isIOwe ? principal : -principal,
+          delta: net,
           timestamp: r.read<int>('created_at'),
         ),
       );
     }
 
-    // 5. Pembayaran cicilan / pelunasan hutang-piutang yang memakai Saldo Bebas (pocket_id IS NULL)
-    final payRows = await customSelect(
-      '''
-      SELECT dp.amount, dp.paid_at, dp.note, d.direction, p.name AS person_name
+    // 5. Pembayaran cicilan hutang-piutang yang memengaruhi Saldo Bebas Global
+    final payRows = await customSelect('''
+      SELECT dp.amount, dp.paid_at, dp.note, dp.wallet_id, dp.pocket_id, d.direction, p.name AS person_name
       FROM debt_payments dp
       INNER JOIN debts d ON d.id = dp.debt_id
       INNER JOIN people p ON p.id = d.person_id
-      WHERE dp.wallet_id = ? AND dp.pocket_id IS NULL
       ORDER BY dp.paid_at ASC
-      ''',
-      variables: [Variable.withInt(walletId)],
-    ).get();
+    ''').get();
     for (final r in payRows) {
       final dir = r.read<String>('direction');
       final amt = r.read<int>('amount');
+      final wId = r.readNullable<int>('wallet_id');
+      final pkId = r.readNullable<int>('pocket_id');
+      final sign = dir == 'they_owe' ? amt : -amt;
+      final wDelta = (wId != null && includedWalletIds.contains(wId))
+          ? sign
+          : 0;
+      final pDelta = (pkId != null && activePocketIds.contains(pkId))
+          ? sign
+          : 0;
+      final net = wDelta - pDelta;
+      if (net == 0) continue;
+
       final person = r.read<String>('person_name');
       final note = r.read<String>('note');
       final isTheyOwe = dir == 'they_owe';
@@ -1835,7 +2018,7 @@ FROM wallet_pockets p
               : (isTheyOwe
                     ? 'Pelunasan piutang masuk Saldo Bebas'
                     : 'Bayar hutang keluar dari Saldo Bebas'),
-          delta: isTheyOwe ? amt : -amt,
+          delta: net,
           timestamp: r.read<int>('paid_at'),
         ),
       );
@@ -1853,6 +2036,11 @@ FROM wallet_pockets p
     // Kembalikan terbaru di atas agar penyebab paling baru langsung terlihat
     return withRunning.reversed.toList();
   }
+
+  /// Alias kompatibilitas: di v6+ audit Saldo Bebas bersifat Global lintas semua dompet aktif.
+  Future<List<UnallocatedAuditEvent>> getWalletUnallocatedAuditEvents(
+    int walletId,
+  ) => getGlobalUnallocatedAuditEvents();
 
   /// Mutasi lengkap (buku besar) seluruh aktivitas yang mengubah total saldo sebuah dompet
   /// lengkap dengan saldo berjalan (running balance) seperti mutasi rekening bank.

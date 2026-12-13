@@ -362,62 +362,68 @@ class _PocketGroupDetailScreenState
               ),
               const SizedBox(height: 16),
 
-              // 2. Rincian per Saku
-              Text('Rincian per Saku', style: tt.titleMedium),
-              const SizedBox(height: 8),
-              Card(
-                child: Column(
-                  children: [
-                    for (var i = 0; i < groupPockets.length; i++) ...[
-                      if (i > 0) const Divider(height: 1),
-                      Builder(
-                        builder: (ctx) {
-                          final p = groupPockets[i];
-                          final wb = walletById[p.pocket.walletId];
-                          return ListTile(
-                            leading: CategoryIconBadge(
-                              iconKey: wb?.wallet.icon ?? 'wallet',
-                              colorValue: wb?.wallet.color ?? colorValue,
-                              size: 38,
-                              iconSize: 18,
-                            ),
-                            title: Text(wb?.wallet.name ?? 'Saku'),
-                            subtitle: Text(
-                              'Ketuk untuk kelola pos di saku ini',
-                              style: tt.bodySmall?.copyWith(
-                                color: cs.onSurfaceVariant,
+              // 2. Rincian per Saku (hanya tampil jika masih ada pos yang terikat ke dompet spesifik)
+              if (groupPockets.any((p) => p.pocket.walletId != null)) ...[
+                Text('Rincian per Saku', style: tt.titleMedium),
+                const SizedBox(height: 8),
+                Card(
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < groupPockets.length; i++) ...[
+                        if (i > 0) const Divider(height: 1),
+                        Builder(
+                          builder: (ctx) {
+                            final p = groupPockets[i];
+                            final wb = walletById[p.pocket.walletId];
+                            return ListTile(
+                              leading: CategoryIconBadge(
+                                iconKey: wb?.wallet.icon ?? 'wallet',
+                                colorValue: wb?.wallet.color ?? colorValue,
+                                size: 38,
+                                iconSize: 18,
                               ),
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                AmountText(
-                                  amount: p.balance,
-                                  style: tt.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                              title: Text(wb?.wallet.name ?? 'Pos Global'),
+                              subtitle: Text(
+                                wb != null
+                                    ? 'Ketuk untuk lihat mutasi dompet'
+                                    : 'Amplop global lintas semua dompet',
+                                style: tt.bodySmall?.copyWith(
+                                  color: cs.onSurfaceVariant,
                                 ),
-                                const SizedBox(width: 4),
-                                const Icon(Icons.chevron_right_rounded),
-                              ],
-                            ),
-                            onTap: wb == null
-                                ? null
-                                : () => Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (_) => WalletDetailScreen(
-                                        walletId: wb.wallet.id,
-                                      ),
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  AmountText(
+                                    amount: p.balance,
+                                    style: tt.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                          );
-                        },
-                      ),
+                                  if (wb != null) ...[
+                                    const SizedBox(width: 4),
+                                    const Icon(Icons.chevron_right_rounded),
+                                  ],
+                                ],
+                              ),
+                              onTap: wb == null
+                                  ? null
+                                  : () => Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => WalletDetailScreen(
+                                          walletId: wb.wallet.id,
+                                        ),
+                                      ),
+                                    ),
+                            );
+                          },
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 18),
+                const SizedBox(height: 18),
+              ],
 
               // 3. Riwayat Transaksi Pos Ini
               Row(

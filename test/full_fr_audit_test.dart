@@ -40,7 +40,6 @@ void main() {
           .into(db.walletPockets)
           .insert(
             WalletPocketsCompanion.insert(
-              walletId: wId,
               name: 'Pos Test',
               icon: 'wallet',
               color: 0xFF00AA55,
@@ -100,7 +99,6 @@ void main() {
           .into(db.walletPockets)
           .insert(
             WalletPocketsCompanion.insert(
-              walletId: wId,
               name: 'Uang Harian',
               icon: 'wallet',
               color: 0xFF00AA55,
@@ -110,7 +108,6 @@ void main() {
           .into(db.walletPockets)
           .insert(
             WalletPocketsCompanion.insert(
-              walletId: wId,
               name: 'Jajan',
               icon: 'food',
               color: 0xFFFF9900,
@@ -141,14 +138,10 @@ void main() {
         pocketId: pocketWithMemoryOnly,
       );
 
-      final archivedResult = await db.deleteOrArchivePocket(
-        wId,
-        pocketWithDebt,
-      );
+      final archivedResult = await db.deleteOrArchivePocket(pocketWithDebt);
       expect(archivedResult, isFalse); // diarsipkan, tidak crash FK
 
       final deletedResult = await db.deleteOrArchivePocket(
-        wId,
         pocketWithMemoryOnly,
       );
       expect(deletedResult, isTrue); // dihapus permanen tanpa crash FK
@@ -177,7 +170,6 @@ void main() {
           .into(db.walletPockets)
           .insert(
             WalletPocketsCompanion.insert(
-              walletId: gopayId,
               name: 'Uang Harian',
               icon: 'wallet',
               color: 0xFF00AA55,

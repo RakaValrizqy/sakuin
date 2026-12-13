@@ -14,8 +14,8 @@ import 'package:sakuin/features/wallet/wallet_providers.dart';
 /// Mengembalikan `true` jika pengguna menerapkan alokasi, `false` jika dilewati.
 Future<bool?> showIncomePercentageAllocationSheet(
   BuildContext context, {
-  required int walletId,
-  required String walletName,
+  int? walletId,
+  String walletName = 'Pos Budget Global',
   required int incomeAmount,
   required List<PocketWithBalance> pockets,
   String? incomeTitle,
@@ -40,14 +40,14 @@ Future<bool?> showIncomePercentageAllocationSheet(
 
 class _IncomePercentageAllocationSheet extends ConsumerStatefulWidget {
   const _IncomePercentageAllocationSheet({
-    required this.walletId,
+    this.walletId,
     required this.walletName,
     required this.incomeAmount,
     required this.pockets,
     this.incomeTitle,
   });
 
-  final int walletId;
+  final int? walletId;
   final String walletName;
   final int incomeAmount;
   final List<PocketWithBalance> pockets;
@@ -77,9 +77,13 @@ class _IncomePercentageAllocationSheetState
   }
 
   Future<void> _loadSaved() async {
-    final saved = await IncomeAllocationCalculator.loadSavedPercentages(
-      widget.walletId,
-    );
+    // Template persentase kini bersifat global (key = 0) agar berlaku untuk pemasukan dari dompet mana saja
+    var saved = await IncomeAllocationCalculator.loadSavedPercentages(0);
+    if (saved.isEmpty && widget.walletId != null) {
+      saved = await IncomeAllocationCalculator.loadSavedPercentages(
+        widget.walletId!,
+      );
+    }
     if (!mounted) return;
     if (saved.isNotEmpty) {
       var used = 0;
@@ -169,7 +173,7 @@ class _IncomePercentageAllocationSheetState
 
     if (_rememberTemplate) {
       await IncomeAllocationCalculator.savePercentages(
-        widget.walletId,
+        0,
         res.percentByPocketId,
       );
     }
@@ -183,7 +187,6 @@ class _IncomePercentageAllocationSheetState
       await ref
           .read(walletActionsProvider)
           .allocateIncomeToPockets(
-            walletId: widget.walletId,
             amountByPocketId: res.amountByPocketId,
             note: noteLabel,
           );

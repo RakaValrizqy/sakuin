@@ -36,7 +36,7 @@ class BackupPreview {
 class BackupService {
   BackupService(this._db);
 
-  static const int currentBackupVersion = 5;
+  static const int currentBackupVersion = 6;
   final AppDatabase _db;
 
   Future<String> buildJsonBackup() async {
@@ -317,26 +317,27 @@ class BackupService {
         }
 
         final pocketIdMap = <int, int>{};
-        final existingPockets = await _db.select(_db.walletPockets).get();
+        final existingPockets = List<WalletPocket>.from(
+          await _db.select(_db.walletPockets).get(),
+        );
         for (final row in pocketRows) {
           final pk = WalletPocket.fromJson(row);
-          final mappedWallet = walletIdMap[pk.walletId];
-          if (mappedWallet == null) continue;
+          final normName = AppDatabase.normalizeItemName(pk.name);
           final match = existingPockets
               .where(
                 (e) =>
-                    e.walletId == mappedWallet &&
-                    e.name.toLowerCase() == pk.name.toLowerCase(),
+                    !e.isArchived &&
+                    AppDatabase.normalizeItemName(e.name) == normName,
               )
               .firstOrNull;
-          if (match != null) {
+          if (match != null && !pk.isArchived) {
             pocketIdMap[pk.id] = match.id;
           } else {
             final newId = await _db
                 .into(_db.walletPockets)
                 .insert(
                   WalletPocketsCompanion.insert(
-                    walletId: mappedWallet,
+                    walletId: const Value(null),
                     name: pk.name,
                     icon: pk.icon,
                     color: pk.color,
@@ -346,26 +347,38 @@ class BackupService {
                   ),
                 );
             pocketIdMap[pk.id] = newId;
+            existingPockets.add(
+              WalletPocket(
+                id: newId,
+                walletId: null,
+                name: pk.name,
+                icon: pk.icon,
+                color: pk.color,
+                targetAmount: pk.targetAmount,
+                sortOrder: pk.sortOrder,
+                isArchived: pk.isArchived,
+              ),
+            );
           }
         }
 
         for (final row in pocketAllocRows) {
           final pa = PocketAllocation.fromJson(row);
-          final mappedWallet = walletIdMap[pa.walletId];
-          if (mappedWallet == null) continue;
+          final mappedFrom = pa.fromPocketId == null
+              ? null
+              : pocketIdMap[pa.fromPocketId];
+          final mappedTo = pa.toPocketId == null
+              ? null
+              : pocketIdMap[pa.toPocketId];
+          if (mappedFrom != null && mappedFrom == mappedTo) continue;
+          if (mappedFrom == null && mappedTo == null) continue;
           await _db
               .into(_db.pocketAllocations)
               .insert(
                 PocketAllocationsCompanion.insert(
-                  walletId: mappedWallet,
-                  fromPocketId: Value(
-                    pa.fromPocketId == null
-                        ? null
-                        : pocketIdMap[pa.fromPocketId],
-                  ),
-                  toPocketId: Value(
-                    pa.toPocketId == null ? null : pocketIdMap[pa.toPocketId],
-                  ),
+                  walletId: const Value(null),
+                  fromPocketId: Value(mappedFrom),
+                  toPocketId: Value(mappedTo),
                   amount: pa.amount,
                   note: Value(pa.note),
                   createdAt: pa.createdAt,
@@ -540,6 +553,8 @@ class BackupService {
               );
         }
       }
+      // Pastikan seluruh pos dari backup lama (v2-v5) maupun v6 terkonsolidasi rapi sebagai Pos Global
+      await _db.consolidatePocketsToGlobal();
     });
   }
 }
