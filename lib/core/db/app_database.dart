@@ -233,6 +233,40 @@ class Budgets extends Table {
   TextColumn get periodType => text().withDefault(const Constant('monthly'))();
 }
 
+class TrustFunds extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get title => text()();
+  TextColumn get ownerName => text()();
+  TextColumn get note => text().withDefault(const Constant(''))();
+  TextColumn get icon => text().withDefault(const Constant('travel'))();
+  IntColumn get color => integer()();
+  TextColumn get status =>
+      text().withDefault(const Constant('open'))(); // open | closed
+  IntColumn get createdAt => integer()();
+  IntColumn get closedAt => integer().nullable()();
+}
+
+@TableIndex(name: 'idx_trust_entries_fund_id', columns: {#trustFundId})
+@TableIndex(name: 'idx_trust_entries_wallet_id', columns: {#walletId})
+@TableIndex(name: 'idx_trust_entries_occurred_at', columns: {#occurredAt})
+class TrustEntries extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get trustFundId =>
+      integer().references(TrustFunds, #id, onDelete: KeyAction.cascade)();
+
+  /// 'deposit' | 'spend' | 'refund' | 'claim' | 'convert_debt'
+  TextColumn get entryType => text()();
+  IntColumn get amount => integer()();
+  IntColumn get walletId => integer().nullable().references(Wallets, #id)();
+  TextColumn get title => text()();
+  TextColumn get merchantName => text().nullable()();
+  TextColumn get note => text().withDefault(const Constant(''))();
+  TextColumn get externalRef => text().nullable()();
+  IntColumn get occurredAt => integer()();
+  IntColumn get dayKey => integer()();
+  IntColumn get createdAt => integer()();
+}
+
 // ---------------------------------------------------------------------------
 // DTOs for SQL Aggregate Queries
 // ---------------------------------------------------------------------------
@@ -422,9 +456,10 @@ class WalletLedgerEntry {
     this.pocketName,
     this.transactionDetail,
     this.debtId,
+    this.trustFundId,
   });
 
-  /// 'initial' | 'expense' | 'income' | 'transfer_out' | 'transfer_in' | 'debt' | 'debt_payment'
+  /// 'initial' | 'expense' | 'income' | 'transfer_out' | 'transfer_in' | 'debt' | 'debt_payment' | 'trust'
   final String kind;
   final String title;
   final String subtitle;
@@ -434,6 +469,7 @@ class WalletLedgerEntry {
   final String? pocketName;
   final TransactionDetail? transactionDetail;
   final int? debtId;
+  final int? trustFundId;
 
   WalletLedgerEntry copyWith({int? runningBalanceAfter}) {
     return WalletLedgerEntry(
@@ -446,7 +482,61 @@ class WalletLedgerEntry {
       pocketName: pocketName,
       transactionDetail: transactionDetail,
       debtId: debtId,
+      trustFundId: trustFundId,
     );
+  }
+}
+
+class TrustFundWithSummary {
+  const TrustFundWithSummary({
+    required this.fund,
+    required this.depositTotal,
+    required this.spendTotal,
+    required this.refundTotal,
+    required this.claimTotal,
+    required this.convertDebtTotal,
+    required this.entryCount,
+  });
+
+  final TrustFund fund;
+  final int depositTotal;
+  final int spendTotal;
+  final int refundTotal;
+  final int claimTotal;
+  final int convertDebtTotal;
+  final int entryCount;
+
+  /// Sisa dana titipan yang masih ada di rekening pengguna:
+  /// > 0 berarti masih ada uang titipan, 0 berarti habis/lunas, < 0 berarti nombok (pakai uang pribadi).
+  int get balance =>
+      depositTotal + convertDebtTotal - spendTotal - refundTotal - claimTotal;
+}
+
+class TrustEntryDetail {
+  const TrustEntryDetail({
+    required this.entry,
+    this.walletName,
+    this.walletColor,
+    this.walletIcon,
+  });
+
+  final TrustEntry entry;
+  final String? walletName;
+  final int? walletColor;
+  final String? walletIcon;
+
+  int get fundDelta {
+    switch (entry.entryType) {
+      case 'deposit':
+      case 'convert_debt':
+        return entry.amount;
+      case 'spend':
+      case 'refund':
+      case 'claim':
+        return -entry.amount;
+      default:
+        return 0;
+    }
   }
 }
 
@@ -485,6 +575,8 @@ class SplitComponentInput {
     DebtPayments,
     Budgets,
     ImportedQrisDrafts,
+    TrustFunds,
+    TrustEntries,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -494,7 +586,7 @@ class AppDatabase extends _$AppDatabase {
   /// dan tambahkan langkah migrasi non-destruktif di [migration.onUpgrade]
   /// agar update APK tanpa uninstall tetap mempertahankan seluruh data pengguna.
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -621,6 +713,20 @@ class AppDatabase extends _$AppDatabase {
         //    tanpa kehilangan 1 rupiah pun dari saldo maupun riwayat transaksi.
         await consolidatePocketsToGlobal();
       }
+      if (from < 7) {
+        // Migrasi v6 -> v7: Fitur Dana Titipan (Custodial / Escrow Fund)
+        await m.createTable(trustFunds);
+        await m.createTable(trustEntries);
+        await customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_trust_entries_fund_id ON trust_entries (trust_fund_id)',
+        );
+        await customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_trust_entries_wallet_id ON trust_entries (wallet_id)',
+        );
+        await customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_trust_entries_occurred_at ON trust_entries (occurred_at)',
+        );
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
@@ -678,6 +784,7 @@ SELECT
   + COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.to_wallet_id = w.id AND t.type = 'transfer'), 0)
   + COALESCE((SELECT SUM(CASE WHEN d.direction = 'i_owe' THEN d.principal ELSE -d.principal END) FROM debts d WHERE d.wallet_id = w.id), 0)
   + COALESCE((SELECT SUM(CASE WHEN d.direction = 'they_owe' THEN dp.amount ELSE -dp.amount END) FROM debt_payments dp INNER JOIN debts d ON d.id = dp.debt_id WHERE dp.wallet_id = w.id), 0)
+  + COALESCE((SELECT SUM(CASE WHEN te.entry_type = 'deposit' THEN te.amount WHEN te.entry_type IN ('spend', 'refund', 'claim') THEN -te.amount ELSE 0 END) FROM trust_entries te WHERE te.wallet_id = w.id), 0)
   AS balance
 FROM wallets w
 ''';
@@ -705,7 +812,7 @@ FROM wallets w
         '$_walletBalanceSql $whereClause ORDER BY w.sort_order ASC, w.id ASC';
     return customSelect(
       sql,
-      readsFrom: {wallets, transactions, debts, debtPayments},
+      readsFrom: {wallets, transactions, debts, debtPayments, trustEntries},
     ).watch().map((rows) => rows.map(_mapWalletBalanceRow).toList());
   }
 
@@ -736,9 +843,11 @@ FROM wallets w
         (SELECT COUNT(*) FROM transactions WHERE wallet_id = ? OR to_wallet_id = ?) +
         (SELECT COUNT(*) FROM debts WHERE wallet_id = ?) +
         (SELECT COUNT(*) FROM debt_payments WHERE wallet_id = ?) +
-        (SELECT COUNT(*) FROM recurring_rules WHERE wallet_id = ?) AS total
+        (SELECT COUNT(*) FROM recurring_rules WHERE wallet_id = ?) +
+        (SELECT COUNT(*) FROM trust_entries WHERE wallet_id = ?) AS total
       ''',
       variables: [
+        Variable.withInt(walletId),
         Variable.withInt(walletId),
         Variable.withInt(walletId),
         Variable.withInt(walletId),
@@ -945,7 +1054,8 @@ FROM wallet_pockets p
     bool includeArchived = false,
   }) => getActivePockets(includeArchived: includeArchived);
 
-  /// Saldo Bebas Global (Belum Dialokasikan) = Total Saldo Dompet Aktif (includeInTotal)
+  /// Saldo Bebas Global (Belum Dialokasikan) = Saldo Pribadi Bersih
+  /// (Total Saldo Dompet Aktif includeInTotal dikurangi Total Sisa Dana Titipan)
   /// dikurangi Total Saldo Seluruh Pos Budget Global Aktif.
   Future<int> getGlobalUnallocatedBalance() async {
     final activeWallets = await getWalletsWithBalances();
@@ -955,12 +1065,13 @@ FROM wallet_pockets p
         totalWalletBalance += wb.balance;
       }
     }
+    final totalTrustBalance = await getTotalTrustBalance();
     final activePockets = await getActivePockets();
     var allocated = 0;
     for (final p in activePockets) {
       allocated += p.balance;
     }
-    return totalWalletBalance - allocated;
+    return totalWalletBalance - totalTrustBalance - allocated;
   }
 
   /// Alias kompatibilitas; mengembalikan Saldo Bebas Global.
@@ -1223,6 +1334,9 @@ FROM wallet_pockets p
     return transaction(() async {
       late int txId;
       if (existingId != null) {
+        final existingTx = await (select(
+          transactions,
+        )..where((t) => t.id.equals(existingId))).getSingleOrNull();
         await (update(
           transactions,
         )..where((t) => t.id.equals(existingId))).write(
@@ -1249,6 +1363,26 @@ FROM wallet_pockets p
             updatedAt: Value(nowMillis),
           ),
         );
+        // Jika transaksi ini hasil klaim sisa Dana Titipan, sinkronkan nominal & dompet pada
+        // entri claim agar saldo fisik dompet tetap netral (0 perubahan).
+        final linkedRef = externalRef ?? existingTx?.externalRef;
+        if (linkedRef != null && linkedRef.startsWith('trust_claim:')) {
+          final trustEntryId = int.tryParse(
+            linkedRef.substring('trust_claim:'.length),
+          );
+          if (trustEntryId != null) {
+            await (update(
+              trustEntries,
+            )..where((te) => te.id.equals(trustEntryId))).write(
+              TrustEntriesCompanion(
+                amount: Value(amount),
+                walletId: Value(walletId),
+                occurredAt: Value(occurredMillis),
+                dayKey: Value(dayKey),
+              ),
+            );
+          }
+        }
         txId = existingId;
       } else {
         txId = await into(transactions).insert(
@@ -1519,7 +1653,43 @@ FROM wallet_pockets p
 
   Future<void> deleteTransactionsByIds(List<int> ids) async {
     if (ids.isEmpty) return;
-    await (delete(transactions)..where((t) => t.id.isIn(ids))).go();
+    await transaction(() async {
+      final rows = await (select(
+        transactions,
+      )..where((t) => t.id.isIn(ids))).get();
+      final affectedFundIds = <int>{};
+      for (final tx in rows) {
+        final ref = tx.externalRef;
+        if (ref != null && ref.startsWith('trust_claim:')) {
+          final entryId = int.tryParse(ref.substring('trust_claim:'.length));
+          if (entryId != null) {
+            final entry = await (select(
+              trustEntries,
+            )..where((te) => te.id.equals(entryId))).getSingleOrNull();
+            if (entry != null) {
+              affectedFundIds.add(entry.trustFundId);
+              await (delete(
+                trustEntries,
+              )..where((te) => te.id.equals(entryId))).go();
+            }
+          }
+        }
+      }
+      await (delete(transactions)..where((t) => t.id.isIn(ids))).go();
+      for (final fundId in affectedFundIds) {
+        final summary = await getTrustFundWithSummary(fundId);
+        if (summary != null &&
+            summary.fund.status == 'closed' &&
+            summary.balance != 0) {
+          await (update(trustFunds)..where((f) => f.id.equals(fundId))).write(
+            const TrustFundsCompanion(
+              status: Value('open'),
+              closedAt: Value(null),
+            ),
+          );
+        }
+      }
+    });
   }
 
   Future<TransactionDetail?> getLatestTransaction() async {
@@ -2024,6 +2194,54 @@ FROM wallet_pockets p
       );
     }
 
+    // 6. Mutasi Dana Titipan yang memengaruhi selisih (Dompet Included - Sisa Titipan)
+    final trustRows = await customSelect('''
+      SELECT te.entry_type, te.amount, te.wallet_id, te.title, te.note, te.occurred_at,
+             tf.title AS fund_title, tf.owner_name AS owner_name
+      FROM trust_entries te
+      INNER JOIN trust_funds tf ON tf.id = te.trust_fund_id
+      ORDER BY te.occurred_at ASC, te.id ASC
+    ''').get();
+    for (final r in trustRows) {
+      final entryType = r.read<String>('entry_type');
+      final amt = r.read<int>('amount');
+      final wId = r.readNullable<int>('wallet_id');
+      final fundTitle = r.read<String>('fund_title');
+      final ownerName = r.read<String>('owner_name');
+      final title = r.read<String>('title');
+
+      var wDelta = 0;
+      var tDelta = 0;
+      if (entryType == 'deposit') {
+        if (wId != null && includedWalletIds.contains(wId)) wDelta = amt;
+        tDelta = amt;
+      } else if (entryType == 'spend' ||
+          entryType == 'refund' ||
+          entryType == 'claim') {
+        if (wId != null && includedWalletIds.contains(wId)) wDelta = -amt;
+        tDelta = -amt;
+      } else if (entryType == 'convert_debt') {
+        tDelta = amt;
+      }
+
+      final net = wDelta - tDelta;
+      if (net == 0) continue;
+
+      events.add(
+        UnallocatedAuditEvent(
+          kind: 'trust',
+          title: entryType == 'convert_debt'
+              ? 'Nombok titipan → Piutang $ownerName'
+              : 'Titipan: $title',
+          subtitle: entryType == 'convert_debt'
+              ? 'Selisih nombok "$fundTitle" dialihkan ke Piutang'
+              : '$fundTitle ($ownerName)',
+          delta: net,
+          timestamp: r.read<int>('occurred_at'),
+        ),
+      );
+    }
+
     // Urutkan kronologis naik untuk menghitung saldo berjalan (running balance)
     events.sort((a, b) => a.timestamp.compareTo(b.timestamp));
     var running = 0;
@@ -2103,6 +2321,12 @@ FROM wallet_pockets p
     for (final row in txRows) {
       final detail = _mapTransactionDetailRow(row);
       final tx = detail.transaction;
+      // Klaim sisa dana titipan hanya memindahkan kepemilikan (saldo fisik bank tetap),
+      // sehingga pasangan (+income & -claim) dilewati agar mutasi cocok 1:1 dengan bank.
+      if (tx.externalRef != null &&
+          tx.externalRef!.startsWith('trust_claim:')) {
+        continue;
+      }
       if (tx.type == 'expense' && tx.walletId == walletId) {
         final label = (tx.itemName != null && tx.itemName!.trim().isNotEmpty)
             ? tx.itemName!.trim()
@@ -2260,6 +2484,53 @@ FROM wallet_pockets p
           timestamp: r.read<int>('paid_at'),
           pocketName: r.readNullable<String>('pk_name'),
           debtId: r.read<int>('d_id'),
+        ),
+      );
+    }
+
+    // 5. Mutasi Dana Titipan yang mengubah saldo fisik dompet ini (deposit, spend, refund)
+    final trustRows = await customSelect(
+      '''
+      SELECT te.trust_fund_id AS tf_id, te.entry_type, te.amount, te.title,
+             te.merchant_name, te.note, te.occurred_at,
+             tf.title AS fund_title, tf.owner_name AS owner_name
+      FROM trust_entries te
+      INNER JOIN trust_funds tf ON tf.id = te.trust_fund_id
+      WHERE te.wallet_id = ? AND te.entry_type IN ('deposit', 'spend', 'refund')
+      ORDER BY te.occurred_at ASC, te.id ASC
+      ''',
+      variables: [Variable.withInt(walletId)],
+    ).get();
+    for (final r in trustRows) {
+      final entryType = r.read<String>('entry_type');
+      final amt = r.read<int>('amount');
+      final title = r.read<String>('title');
+      final merchant = r.readNullable<String>('merchant_name');
+      final note = r.read<String>('note');
+      final fundTitle = r.read<String>('fund_title');
+      final ownerName = r.read<String>('owner_name');
+      final delta = entryType == 'deposit' ? amt : -amt;
+      final kindLabel = entryType == 'deposit'
+          ? 'Dana titipan masuk'
+          : (entryType == 'refund'
+                ? 'Kembalikan sisa titipan'
+                : 'Pakai dana titipan');
+      final subParts = <String>[
+        '$kindLabel • $fundTitle ($ownerName)',
+        if (merchant != null &&
+            merchant.trim().isNotEmpty &&
+            merchant.trim().toLowerCase() != title.trim().toLowerCase())
+          merchant.trim(),
+        if (note.isNotEmpty) note,
+      ];
+      entries.add(
+        WalletLedgerEntry(
+          kind: 'trust',
+          title: title.isNotEmpty ? title : kindLabel,
+          subtitle: subParts.join(' • '),
+          delta: delta,
+          timestamp: r.read<int>('occurred_at'),
+          trustFundId: r.read<int>('tf_id'),
         ),
       );
     }
@@ -3075,7 +3346,32 @@ FROM wallet_pockets p
         for (final p in pays) 'debt_payment:${p.id}',
       ];
       await (delete(transactions)..where((t) => t.externalRef.isIn(refs))).go();
+      // Jika piutang berasal dari konversi nombok Dana Titipan, hapus juga entri convert_debt terkait
+      final linkedTrustEntries = await (select(
+        trustEntries,
+      )..where((te) => te.externalRef.equals('debt:$debtId'))).get();
+      final affectedFundIds = linkedTrustEntries
+          .map((e) => e.trustFundId)
+          .toSet();
+      if (linkedTrustEntries.isNotEmpty) {
+        await (delete(
+          trustEntries,
+        )..where((te) => te.externalRef.equals('debt:$debtId'))).go();
+      }
       await (delete(debts)..where((d) => d.id.equals(debtId))).go();
+      for (final fundId in affectedFundIds) {
+        final summary = await getTrustFundWithSummary(fundId);
+        if (summary != null &&
+            summary.fund.status == 'closed' &&
+            summary.balance != 0) {
+          await (update(trustFunds)..where((f) => f.id.equals(fundId))).write(
+            const TrustFundsCompanion(
+              status: Value('open'),
+              closedAt: Value(null),
+            ),
+          );
+        }
+      }
     });
   }
 
@@ -3126,6 +3422,544 @@ FROM wallet_pockets p
       phone: phone?.trim().isEmpty ?? true ? null : phone!.trim(),
       note: '',
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // Dana Titipan (Custodial / Escrow Funds)
+  // -------------------------------------------------------------------------
+
+  static const String _trustSummarySql = '''
+SELECT
+  tf.id,
+  tf.title,
+  tf.owner_name,
+  tf.note,
+  tf.icon,
+  tf.color,
+  tf.status,
+  tf.created_at,
+  tf.closed_at,
+  COALESCE((SELECT SUM(te.amount) FROM trust_entries te WHERE te.trust_fund_id = tf.id AND te.entry_type = 'deposit'), 0) AS deposit_total,
+  COALESCE((SELECT SUM(te.amount) FROM trust_entries te WHERE te.trust_fund_id = tf.id AND te.entry_type = 'spend'), 0) AS spend_total,
+  COALESCE((SELECT SUM(te.amount) FROM trust_entries te WHERE te.trust_fund_id = tf.id AND te.entry_type = 'refund'), 0) AS refund_total,
+  COALESCE((SELECT SUM(te.amount) FROM trust_entries te WHERE te.trust_fund_id = tf.id AND te.entry_type = 'claim'), 0) AS claim_total,
+  COALESCE((SELECT SUM(te.amount) FROM trust_entries te WHERE te.trust_fund_id = tf.id AND te.entry_type = 'convert_debt'), 0) AS convert_debt_total,
+  COALESCE((SELECT COUNT(*) FROM trust_entries te WHERE te.trust_fund_id = tf.id), 0) AS entry_count
+FROM trust_funds tf
+''';
+
+  TrustFundWithSummary _mapTrustFundSummaryRow(QueryRow r) {
+    final fund = TrustFund(
+      id: r.read<int>('id'),
+      title: r.read<String>('title'),
+      ownerName: r.read<String>('owner_name'),
+      note: r.read<String>('note'),
+      icon: r.read<String>('icon'),
+      color: r.read<int>('color'),
+      status: r.read<String>('status'),
+      createdAt: r.read<int>('created_at'),
+      closedAt: r.readNullable<int>('closed_at'),
+    );
+    return TrustFundWithSummary(
+      fund: fund,
+      depositTotal: r.read<int>('deposit_total'),
+      spendTotal: r.read<int>('spend_total'),
+      refundTotal: r.read<int>('refund_total'),
+      claimTotal: r.read<int>('claim_total'),
+      convertDebtTotal: r.read<int>('convert_debt_total'),
+      entryCount: r.read<int>('entry_count'),
+    );
+  }
+
+  Stream<List<TrustFundWithSummary>> watchTrustFundsWithSummary({
+    bool includeClosed = true,
+  }) {
+    final whereClause = includeClosed ? '' : "WHERE tf.status = 'open'";
+    final sql =
+        "$_trustSummarySql $whereClause ORDER BY CASE WHEN tf.status = 'open' THEN 0 ELSE 1 END ASC, tf.created_at DESC, tf.id DESC";
+    return customSelect(
+      sql,
+      readsFrom: {trustFunds, trustEntries},
+    ).watch().map((rows) => rows.map(_mapTrustFundSummaryRow).toList());
+  }
+
+  Future<List<TrustFundWithSummary>> getTrustFundsWithSummary({
+    bool includeClosed = true,
+  }) async {
+    final whereClause = includeClosed ? '' : "WHERE tf.status = 'open'";
+    final sql =
+        "$_trustSummarySql $whereClause ORDER BY CASE WHEN tf.status = 'open' THEN 0 ELSE 1 END ASC, tf.created_at DESC, tf.id DESC";
+    final rows = await customSelect(sql).get();
+    return rows.map(_mapTrustFundSummaryRow).toList();
+  }
+
+  Future<TrustFundWithSummary?> getTrustFundWithSummary(int fundId) async {
+    final rows = await customSelect(
+      '$_trustSummarySql WHERE tf.id = ?',
+      variables: [Variable.withInt(fundId)],
+    ).get();
+    if (rows.isEmpty) return null;
+    return _mapTrustFundSummaryRow(rows.first);
+  }
+
+  Future<int> getTotalTrustBalance() async {
+    final row = await customSelect('''
+      SELECT COALESCE(SUM(
+        CASE
+          WHEN te.entry_type IN ('deposit', 'convert_debt') THEN te.amount
+          WHEN te.entry_type IN ('spend', 'refund', 'claim') THEN -te.amount
+          ELSE 0
+        END
+      ), 0) AS total
+      FROM trust_entries te
+    ''').getSingle();
+    return row.read<int>('total');
+  }
+
+  Stream<int> watchTotalTrustBalance() {
+    return customSelect(
+      '''
+      SELECT COALESCE(SUM(
+        CASE
+          WHEN te.entry_type IN ('deposit', 'convert_debt') THEN te.amount
+          WHEN te.entry_type IN ('spend', 'refund', 'claim') THEN -te.amount
+          ELSE 0
+        END
+      ), 0) AS total
+      FROM trust_entries te
+      ''',
+      readsFrom: {trustFunds, trustEntries},
+    ).watchSingle().map((r) => r.read<int>('total'));
+  }
+
+  TrustEntryDetail _mapTrustEntryDetailRow(QueryRow r) {
+    final entry = TrustEntry(
+      id: r.read<int>('id'),
+      trustFundId: r.read<int>('trust_fund_id'),
+      entryType: r.read<String>('entry_type'),
+      amount: r.read<int>('amount'),
+      walletId: r.readNullable<int>('wallet_id'),
+      title: r.read<String>('title'),
+      merchantName: r.readNullable<String>('merchant_name'),
+      note: r.read<String>('note'),
+      externalRef: r.readNullable<String>('external_ref'),
+      occurredAt: r.read<int>('occurred_at'),
+      dayKey: r.read<int>('day_key'),
+      createdAt: r.read<int>('created_at'),
+    );
+    return TrustEntryDetail(
+      entry: entry,
+      walletName: r.readNullable<String>('wallet_name'),
+      walletColor: r.readNullable<int>('wallet_color'),
+      walletIcon: r.readNullable<String>('wallet_icon'),
+    );
+  }
+
+  Stream<List<TrustEntryDetail>> watchTrustEntriesForFund(int fundId) {
+    return customSelect(
+      '''
+      SELECT te.*, w.name AS wallet_name, w.color AS wallet_color, w.icon AS wallet_icon
+      FROM trust_entries te
+      LEFT JOIN wallets w ON w.id = te.wallet_id
+      WHERE te.trust_fund_id = ?
+      ORDER BY te.occurred_at DESC, te.id DESC
+      ''',
+      variables: [Variable.withInt(fundId)],
+      readsFrom: {trustEntries, wallets},
+    ).watch().map((rows) => rows.map(_mapTrustEntryDetailRow).toList());
+  }
+
+  Future<List<TrustEntryDetail>> getTrustEntriesForFund(int fundId) async {
+    final rows = await customSelect(
+      '''
+      SELECT te.*, w.name AS wallet_name, w.color AS wallet_color, w.icon AS wallet_icon
+      FROM trust_entries te
+      LEFT JOIN wallets w ON w.id = te.wallet_id
+      WHERE te.trust_fund_id = ?
+      ORDER BY te.occurred_at DESC, te.id DESC
+      ''',
+      variables: [Variable.withInt(fundId)],
+    ).get();
+    return rows.map(_mapTrustEntryDetailRow).toList();
+  }
+
+  Future<int> saveTrustFund({
+    int? id,
+    required String title,
+    required String ownerName,
+    String note = '',
+    String icon = 'travel',
+    required int color,
+    int? initialDepositAmount,
+    int? initialWalletId,
+    DateTime? occurredAt,
+  }) async {
+    final cleanTitle = title.trim();
+    final cleanOwner = ownerName.trim();
+    if (cleanTitle.isEmpty || cleanOwner.isEmpty) {
+      throw ArgumentError('Judul dan nama pemilik dana titipan wajib diisi');
+    }
+    final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
+    return transaction(() async {
+      if (id != null) {
+        await (update(trustFunds)..where((f) => f.id.equals(id))).write(
+          TrustFundsCompanion(
+            title: Value(cleanTitle),
+            ownerName: Value(cleanOwner),
+            note: Value(note.trim()),
+            icon: Value(icon),
+            color: Value(color),
+          ),
+        );
+        return id;
+      }
+
+      final fundId = await into(trustFunds).insert(
+        TrustFundsCompanion.insert(
+          title: cleanTitle,
+          ownerName: cleanOwner,
+          note: Value(note.trim()),
+          icon: Value(icon),
+          color: color,
+          createdAt: nowMillis,
+        ),
+      );
+
+      if (initialDepositAmount != null &&
+          initialDepositAmount > 0 &&
+          initialWalletId != null) {
+        final dt = occurredAt ?? DateTime.now();
+        await into(trustEntries).insert(
+          TrustEntriesCompanion.insert(
+            trustFundId: fundId,
+            entryType: 'deposit',
+            amount: initialDepositAmount,
+            walletId: Value(initialWalletId),
+            title: 'Titipan awal dari $cleanOwner',
+            note: Value(note.trim()),
+            occurredAt: dt.toUtc().millisecondsSinceEpoch,
+            dayKey: AppDateUtils.toDayKey(dt),
+            createdAt: nowMillis,
+          ),
+        );
+      }
+
+      return fundId;
+    });
+  }
+
+  Future<int> addTrustEntry({
+    required int trustFundId,
+    required String entryType, // 'deposit' | 'spend' | 'refund'
+    required int amount,
+    required int walletId,
+    required String title,
+    String? merchantName,
+    String note = '',
+    String? externalRef,
+    required DateTime occurredAt,
+    bool autoCloseIfZero = false,
+  }) async {
+    if (amount <= 0) {
+      throw ArgumentError('Nominal harus > 0');
+    }
+    if (entryType != 'deposit' &&
+        entryType != 'spend' &&
+        entryType != 'refund') {
+      throw ArgumentError('entryType tidak valid untuk addTrustEntry');
+    }
+    final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final cleanMerchant = merchantName?.trim();
+    return transaction(() async {
+      final entryId = await into(trustEntries).insert(
+        TrustEntriesCompanion.insert(
+          trustFundId: trustFundId,
+          entryType: entryType,
+          amount: amount,
+          walletId: Value(walletId),
+          title: title.trim().isEmpty
+              ? (entryType == 'deposit'
+                    ? 'Tambah dana titipan'
+                    : (entryType == 'refund'
+                          ? 'Kembalikan sisa dana'
+                          : 'Pemakaian dana titipan'))
+              : title.trim(),
+          merchantName: Value(
+            cleanMerchant == null || cleanMerchant.isEmpty
+                ? null
+                : cleanMerchant,
+          ),
+          note: Value(note.trim()),
+          externalRef: Value(externalRef),
+          occurredAt: occurredAt.toUtc().millisecondsSinceEpoch,
+          dayKey: AppDateUtils.toDayKey(occurredAt),
+          createdAt: nowMillis,
+        ),
+      );
+
+      final summary = await getTrustFundWithSummary(trustFundId);
+      if (summary != null) {
+        if (autoCloseIfZero && summary.balance == 0) {
+          await (update(
+            trustFunds,
+          )..where((f) => f.id.equals(trustFundId))).write(
+            TrustFundsCompanion(
+              status: const Value('closed'),
+              closedAt: Value(nowMillis),
+            ),
+          );
+        } else if (summary.fund.status == 'closed' && summary.balance != 0) {
+          await (update(
+            trustFunds,
+          )..where((f) => f.id.equals(trustFundId))).write(
+            const TrustFundsCompanion(
+              status: Value('open'),
+              closedAt: Value(null),
+            ),
+          );
+        }
+      }
+      return entryId;
+    });
+  }
+
+  /// Klaim sisa dana titipan menjadi Pemasukan Pribadi pengguna secara atomik:
+  /// - Saldo fisik dompet TIDAK berubah (-claim + income = 0) → nol dobel hitung!
+  /// - Sisa dana titipan berkurang -amount.
+  /// - Tercatat di Laporan Pemasukan Pribadi & menambah Saldo Bebas Global (+amount).
+  Future<({int entryId, int transactionId})> claimTrustRemainderAsIncome({
+    required int trustFundId,
+    required int amount,
+    required int walletId,
+    int? categoryId,
+    String? itemName,
+    String note = '',
+    required DateTime occurredAt,
+    bool autoCloseIfZero = true,
+  }) async {
+    if (amount <= 0) {
+      throw ArgumentError('Nominal klaim harus > 0');
+    }
+    final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final occurredMillis = occurredAt.toUtc().millisecondsSinceEpoch;
+    final dayKey = AppDateUtils.toDayKey(occurredAt);
+
+    return transaction(() async {
+      final summary = await getTrustFundWithSummary(trustFundId);
+      if (summary == null) {
+        throw StateError('Dana titipan tidak ditemukan');
+      }
+      final fund = summary.fund;
+      final cleanItem = (itemName?.trim().isNotEmpty ?? false)
+          ? itemName!.trim()
+          : 'Sisa titipan: ${fund.title}';
+      final cleanNote = note.trim().isNotEmpty
+          ? note.trim()
+          : 'Klaim sisa dana titipan dari ${fund.ownerName}';
+
+      final entryId = await into(trustEntries).insert(
+        TrustEntriesCompanion.insert(
+          trustFundId: trustFundId,
+          entryType: 'claim',
+          amount: amount,
+          walletId: Value(walletId),
+          title: cleanItem,
+          note: Value(cleanNote),
+          occurredAt: occurredMillis,
+          dayKey: dayKey,
+          createdAt: nowMillis,
+        ),
+      );
+
+      final txId = await into(transactions).insert(
+        TransactionsCompanion.insert(
+          type: 'income',
+          amount: amount,
+          categoryId: Value(categoryId),
+          walletId: walletId,
+          pocketId: const Value(null),
+          note: Value(cleanNote),
+          itemName: Value(cleanItem),
+          externalRef: Value('trust_claim:$entryId'),
+          occurredAt: occurredMillis,
+          dayKey: dayKey,
+          createdAt: nowMillis,
+          updatedAt: nowMillis,
+        ),
+      );
+
+      if (autoCloseIfZero) {
+        final updated = await getTrustFundWithSummary(trustFundId);
+        if (updated != null && updated.balance == 0) {
+          await (update(
+            trustFunds,
+          )..where((f) => f.id.equals(trustFundId))).write(
+            TrustFundsCompanion(
+              status: const Value('closed'),
+              closedAt: Value(nowMillis),
+            ),
+          );
+        }
+      }
+
+      return (entryId: entryId, transactionId: txId);
+    });
+  }
+
+  /// Alihkan kondisi nombok (saldo dana titipan < 0) menjadi Piutang ('they_owe')
+  /// kepada pemilik dana tanpa memotong saldo dompet dua kali (walletId = null).
+  Future<({int entryId, int debtId})> convertTrustOverdrawToDebt({
+    required int trustFundId,
+    int? amountOverride,
+    String note = '',
+    DateTime? occurredAt,
+    bool autoCloseIfZero = true,
+  }) async {
+    final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final dt = occurredAt ?? DateTime.now();
+    final occurredMillis = dt.toUtc().millisecondsSinceEpoch;
+    final dayKey = AppDateUtils.toDayKey(dt);
+
+    return transaction(() async {
+      final summary = await getTrustFundWithSummary(trustFundId);
+      if (summary == null) {
+        throw StateError('Dana titipan tidak ditemukan');
+      }
+      final nombok =
+          amountOverride ?? (summary.balance < 0 ? summary.balance.abs() : 0);
+      if (nombok <= 0) {
+        throw ArgumentError('Dana titipan tidak dalam kondisi nombok');
+      }
+
+      final fund = summary.fund;
+      final person = await findOrCreatePerson(fund.ownerName);
+      final cleanNote = note.trim().isNotEmpty
+          ? note.trim()
+          : 'Nombok dana titipan: ${fund.title}';
+
+      final debtId = await into(debts).insert(
+        DebtsCompanion.insert(
+          personId: person.id,
+          direction: 'they_owe',
+          principal: nombok,
+          note: Value(cleanNote),
+          createdAt: occurredMillis,
+          walletId: const Value(null),
+          pocketId: const Value(null),
+          status: const Value('open'),
+        ),
+      );
+
+      final entryId = await into(trustEntries).insert(
+        TrustEntriesCompanion.insert(
+          trustFundId: trustFundId,
+          entryType: 'convert_debt',
+          amount: nombok,
+          walletId: const Value(null),
+          title: 'Nombok dialihkan ke Piutang (${person.name})',
+          note: Value(cleanNote),
+          externalRef: Value('debt:$debtId'),
+          occurredAt: occurredMillis,
+          dayKey: dayKey,
+          createdAt: nowMillis,
+        ),
+      );
+
+      if (autoCloseIfZero) {
+        final updated = await getTrustFundWithSummary(trustFundId);
+        if (updated != null && updated.balance == 0) {
+          await (update(
+            trustFunds,
+          )..where((f) => f.id.equals(trustFundId))).write(
+            TrustFundsCompanion(
+              status: const Value('closed'),
+              closedAt: Value(nowMillis),
+            ),
+          );
+        }
+      }
+
+      return (entryId: entryId, debtId: debtId);
+    });
+  }
+
+  Future<void> setTrustFundStatus(int fundId, String status) async {
+    final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await (update(trustFunds)..where((f) => f.id.equals(fundId))).write(
+      TrustFundsCompanion(
+        status: Value(status),
+        closedAt: Value(status == 'closed' ? nowMillis : null),
+      ),
+    );
+  }
+
+  Future<void> deleteTrustEntry(int entryId) async {
+    await transaction(() async {
+      final entry = await (select(
+        trustEntries,
+      )..where((te) => te.id.equals(entryId))).getSingleOrNull();
+      if (entry == null) return;
+
+      if (entry.entryType == 'claim') {
+        await (delete(
+          transactions,
+        )..where((t) => t.externalRef.equals('trust_claim:$entryId'))).go();
+      } else if (entry.entryType == 'convert_debt' &&
+          entry.externalRef != null &&
+          entry.externalRef!.startsWith('debt:')) {
+        final debtId = int.tryParse(
+          entry.externalRef!.substring('debt:'.length),
+        );
+        if (debtId != null) {
+          await deleteDebtWithLinkedTransactions(debtId);
+        }
+      }
+
+      await (delete(trustEntries)..where((te) => te.id.equals(entryId))).go();
+
+      final summary = await getTrustFundWithSummary(entry.trustFundId);
+      if (summary != null &&
+          summary.fund.status == 'closed' &&
+          summary.balance != 0) {
+        await (update(
+          trustFunds,
+        )..where((f) => f.id.equals(entry.trustFundId))).write(
+          const TrustFundsCompanion(
+            status: Value('open'),
+            closedAt: Value(null),
+          ),
+        );
+      }
+    });
+  }
+
+  Future<void> deleteTrustFund(int fundId) async {
+    await transaction(() async {
+      final entries = await (select(
+        trustEntries,
+      )..where((te) => te.trustFundId.equals(fundId))).get();
+      final txRefs = <String>[];
+      final linkedDebtIds = <int>[];
+      for (final e in entries) {
+        if (e.entryType == 'claim') {
+          txRefs.add('trust_claim:${e.id}');
+        } else if (e.entryType == 'convert_debt' &&
+            e.externalRef != null &&
+            e.externalRef!.startsWith('debt:')) {
+          final debtId = int.tryParse(e.externalRef!.substring('debt:'.length));
+          if (debtId != null) linkedDebtIds.add(debtId);
+        }
+      }
+      if (txRefs.isNotEmpty) {
+        await (delete(
+          transactions,
+        )..where((t) => t.externalRef.isIn(txRefs))).go();
+      }
+      for (final debtId in linkedDebtIds) {
+        await deleteDebtWithLinkedTransactions(debtId);
+      }
+      await (delete(trustFunds)..where((f) => f.id.equals(fundId))).go();
+    });
   }
 }
 

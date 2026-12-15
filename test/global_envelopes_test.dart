@@ -305,10 +305,10 @@ void main() {
       expect(pocketsAfterDelete.single.balance, 150000);
       expect((await db.getWalletWithBalance(w1))!.balance, 300000);
 
-      // Backup v6 -> Restore ke DB baru (replace & merge)
+      // Backup -> Restore ke DB baru (replace & merge)
       final jsonStr = await BackupService(db).buildJsonBackup();
       final preview = BackupService(db).parseBackupJson(jsonStr);
-      expect(preview.schemaVersion, 6);
+      expect(preview.schemaVersion, BackupService.currentBackupVersion);
 
       final db2 = _openMemoryDb();
       addTearDown(db2.close);

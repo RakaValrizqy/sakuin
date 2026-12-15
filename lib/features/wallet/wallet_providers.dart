@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/db/db_provider.dart';
+import 'package:sakuin/features/trust/trust_providers.dart';
 
 final walletsWithBalancesProvider = StreamProvider<List<WalletWithBalance>>((
   ref,
@@ -39,7 +40,8 @@ final globalRecentAllocationsProvider = StreamProvider<List<PocketAllocation>>((
   return ref.watch(appDatabaseProvider).watchRecentGlobalPocketAllocations();
 });
 
-final totalBalanceProvider = Provider<int>((ref) {
+/// Total saldo fisik seluruh dompet aktif yang termasuk total saldo (termasuk dana titipan di dalamnya).
+final totalPhysicalBalanceProvider = Provider<int>((ref) {
   final wallets =
       ref.watch(walletsWithBalancesProvider).valueOrNull ?? const [];
   var sum = 0;
@@ -49,6 +51,14 @@ final totalBalanceProvider = Provider<int>((ref) {
     }
   }
   return sum;
+});
+
+/// Saldo Pribadi Bersih = Total Saldo Fisik Dompet Aktif dikurangi Total Sisa Dana Titipan,
+/// sehingga uang titipan orang lain tidak membuat saldo pribadi atau Saldo Bebas tampak lebih besar.
+final totalBalanceProvider = Provider<int>((ref) {
+  final physical = ref.watch(totalPhysicalBalanceProvider);
+  final trust = ref.watch(totalTrustBalanceProvider);
+  return physical - trust;
 });
 
 final globalUnallocatedBalanceProvider = Provider<int>((ref) {

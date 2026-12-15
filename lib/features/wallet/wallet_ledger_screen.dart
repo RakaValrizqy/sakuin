@@ -9,6 +9,7 @@ import 'package:sakuin/core/widgets/amount_text.dart';
 import 'package:sakuin/features/debt/debt_detail_screen.dart';
 import 'package:sakuin/features/transaction/transaction_form_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
+import 'package:sakuin/features/trust/trust_detail_screen.dart';
 import 'package:sakuin/features/wallet/unallocated_audit_sheet.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
 
@@ -72,6 +73,8 @@ class _WalletLedgerScreenState extends ConsumerState<WalletLedgerScreen> {
       case 'debt':
       case 'debt_payment':
         return Icons.handshake_outlined;
+      case 'trust':
+        return Icons.card_travel_rounded;
       default:
         return Icons.receipt_long_outlined;
     }
@@ -102,8 +105,11 @@ class _WalletLedgerScreenState extends ConsumerState<WalletLedgerScreen> {
       if (_filter == 'debt' && e.kind != 'debt' && e.kind != 'debt_payment') {
         return false;
       }
+      if (_filter == 'trust' && e.kind != 'trust') {
+        return false;
+      }
       if (_filter == 'unallocated' &&
-          (e.kind == 'initial' || e.pocketName != null)) {
+          (e.kind == 'initial' || e.kind == 'trust' || e.pocketName != null)) {
         return false;
       }
 
@@ -286,6 +292,12 @@ class _WalletLedgerScreenState extends ConsumerState<WalletLedgerScreen> {
                     selected: _filter == 'debt',
                     onTap: () => setState(() => _filter = 'debt'),
                   ),
+                  const SizedBox(width: 6),
+                  _FilterPill(
+                    label: 'Dana Titipan',
+                    selected: _filter == 'trust',
+                    onTap: () => setState(() => _filter = 'trust'),
+                  ),
                   if (hasPockets) ...[
                     const SizedBox(width: 6),
                     _FilterPill(
@@ -327,7 +339,9 @@ class _WalletLedgerScreenState extends ConsumerState<WalletLedgerScreen> {
                             ? AppColors.income(context)
                             : AppColors.expense(context);
                         final canTap =
-                            e.transactionDetail != null || e.debtId != null;
+                            e.transactionDetail != null ||
+                            e.debtId != null ||
+                            e.trustFundId != null;
 
                         return Card(
                           child: InkWell(
@@ -346,6 +360,15 @@ class _WalletLedgerScreenState extends ConsumerState<WalletLedgerScreen> {
                                         MaterialPageRoute(
                                           builder: (_) => DebtDetailScreen(
                                             debtId: e.debtId!,
+                                          ),
+                                        ),
+                                      );
+                                      _load();
+                                    } else if (e.trustFundId != null) {
+                                      await Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) => TrustDetailScreen(
+                                            fundId: e.trustFundId!,
                                           ),
                                         ),
                                       );
@@ -410,7 +433,30 @@ class _WalletLedgerScreenState extends ConsumerState<WalletLedgerScreen> {
                                                   color: cs.onSurfaceVariant,
                                                 ),
                                               ),
-                                            if (hasPockets &&
+                                            if (e.kind == 'trust')
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 1.5,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: cs.secondaryContainer
+                                                      .withValues(alpha: 0.7),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                                child: Text(
+                                                  'Dana Titipan',
+                                                  style: tt.labelSmall
+                                                      ?.copyWith(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                ),
+                                              )
+                                            else if (hasPockets &&
                                                 e.kind != 'initial')
                                               Container(
                                                 padding:

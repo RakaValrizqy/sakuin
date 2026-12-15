@@ -11,6 +11,8 @@ import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
 import 'package:sakuin/core/widgets/category_icon.dart';
 import 'package:sakuin/core/widgets/empty_state.dart';
+import 'package:sakuin/features/trust/trust_list_screen.dart';
+import 'package:sakuin/features/trust/trust_providers.dart';
 import 'package:sakuin/features/wallet/income_allocation_sheet.dart';
 import 'package:sakuin/features/wallet/pocket_group_detail_screen.dart';
 import 'package:sakuin/features/wallet/pocket_sheets.dart';
@@ -163,6 +165,8 @@ class _WalletListScreenState extends ConsumerState<WalletListScreen> {
     final recentAllocations =
         ref.watch(globalRecentAllocationsProvider).valueOrNull ?? const [];
     final totalBalance = ref.watch(totalBalanceProvider);
+    final totalPhysicalBalance = ref.watch(totalPhysicalBalanceProvider);
+    final totalTrustBalance = ref.watch(totalTrustBalanceProvider);
     final unallocated = ref.watch(globalUnallocatedBalanceProvider);
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
@@ -230,7 +234,9 @@ class _WalletListScreenState extends ConsumerState<WalletListScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Total Saldo Aktif',
+                                  totalTrustBalance != 0
+                                      ? 'Saldo Pribadi Bersih'
+                                      : 'Total Saldo Aktif',
                                   style: tt.bodyMedium?.copyWith(
                                     color: cs.onSurfaceVariant,
                                   ),
@@ -240,6 +246,24 @@ class _WalletListScreenState extends ConsumerState<WalletListScreen> {
                                   amount: totalBalance,
                                   style: tt.headlineMedium,
                                 ),
+                                if (totalTrustBalance != 0) ...[
+                                  const SizedBox(height: 4),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(8),
+                                    onTap: () => Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => const TrustListScreen(),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      'Fisik rekening ${CurrencyFormatter.formatCompact(totalPhysicalBalance)} • Titipan ${CurrencyFormatter.formatCompact(totalTrustBalance)} ›',
+                                      style: tt.labelSmall?.copyWith(
+                                        color: cs.primary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),

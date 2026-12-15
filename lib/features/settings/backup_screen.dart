@@ -94,6 +94,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             Text('• Kategori: ${preview.categoryCount}'),
             Text('• Transaksi: ${preview.transactionCount}'),
             Text('• Hutang-Piutang: ${preview.debtCount}'),
+            if (preview.trustFundCount > 0)
+              Text('• Dana Titipan: ${preview.trustFundCount}'),
             Text('• Anggaran: ${preview.budgetCount}'),
             Text('• Transaksi berulang: ${preview.recurringCount}'),
             const SizedBox(height: 12),

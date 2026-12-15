@@ -22,6 +22,8 @@ import 'package:sakuin/features/transaction/transaction_form_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_list_screen.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 import 'package:sakuin/features/transaction/widgets/transaction_tile.dart';
+import 'package:sakuin/features/trust/trust_list_screen.dart';
+import 'package:sakuin/features/trust/trust_providers.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
 
 final currentPeriodSummaryProvider = StreamProvider<PeriodSummary>((ref) {
@@ -91,6 +93,8 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final totalBalance = ref.watch(totalBalanceProvider);
+    final totalTrustBalance = ref.watch(totalTrustBalanceProvider);
+    final openTrustFunds = ref.watch(openTrustFundsProvider);
     final summary =
         ref.watch(currentPeriodSummaryProvider).valueOrNull ??
         const PeriodSummary(income: 0, expense: 0);
@@ -125,6 +129,11 @@ class HomeScreen extends ConsumerWidget {
     void openDebts() {
       Navigator.of(context)
           .push(MaterialPageRoute(builder: (_) => const DebtListScreen()));
+    }
+
+    void openTrustScreen() {
+      Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => const TrustListScreen()));
     }
 
     return Scaffold(
@@ -166,12 +175,43 @@ class HomeScreen extends ConsumerWidget {
           // 1. Kartu Total Saldo & Ringkasan Periode (animasi hitung naik murah)
           _BalanceSummaryCard(
             totalBalance: totalBalance,
+            trustBalance: totalTrustBalance,
             income: summary.income,
             expense: summary.expense,
             hideBalances: hideBalances,
             periodLabel: period.label,
+            onTrustTap: openTrustScreen,
           ),
           const SizedBox(height: 12),
+
+          // 1a0. Banner Ringkas Dana Titipan Aktif (jika ada)
+          if (openTrustFunds.isNotEmpty) ...[
+            Card(
+              color: cs.secondaryContainer.withValues(alpha: 0.45),
+              child: ListTile(
+                leading: Icon(Icons.card_travel_rounded, color: cs.primary),
+                title: Text(
+                  openTrustFunds.length == 1
+                      ? 'Dana Titipan: ${openTrustFunds.first.fund.title}'
+                      : '${openTrustFunds.length} Dana Titipan Aktif',
+                  style: tt.titleSmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  hideBalances
+                      ? 'Sisa: ${CurrencyFormatter.masked} • Terpisah dari keuangan pribadi'
+                      : (totalTrustBalance < 0
+                            ? 'Nombok ${CurrencyFormatter.format(totalTrustBalance.abs())} • Ketuk untuk kelola'
+                            : 'Sisa ${CurrencyFormatter.format(totalTrustBalance)} • Terpisah dari keuangan pribadi'),
+                  style: tt.bodySmall,
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: openTrustScreen,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
 
           // 1a. Batas Aman Belanja Harian (Safe-to-Spend)
           const SafeToSpendCard(),
@@ -506,17 +546,21 @@ class HomeScreen extends ConsumerWidget {
 class _BalanceSummaryCard extends StatelessWidget {
   const _BalanceSummaryCard({
     required this.totalBalance,
+    required this.trustBalance,
     required this.income,
     required this.expense,
     required this.hideBalances,
     required this.periodLabel,
+    required this.onTrustTap,
   });
 
   final int totalBalance;
+  final int trustBalance;
   final int income;
   final int expense;
   final bool hideBalances;
   final String periodLabel;
+  final VoidCallback onTrustTap;
 
   @override
   Widget build(BuildContext context) {
@@ -540,7 +584,7 @@ class _BalanceSummaryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Total Saldo',
+            trustBalance != 0 ? 'Saldo Pribadi' : 'Total Saldo',
             style: tt.bodyMedium?.copyWith(
               color: Colors.white.withValues(alpha: 0.82),
             ),
@@ -574,6 +618,55 @@ class _BalanceSummaryCard extends StatelessWidget {
                 ),
               ),
             ),
+          if (trustBalance != 0) ...[
+            const SizedBox(height: 6),
+            InkWell(
+              onTap: onTrustTap,
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.card_travel_rounded,
+                      size: 14,
+                      color: Colors.white.withValues(alpha: 0.9),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        hideBalances
+                            ? 'Dana titipan: ${CurrencyFormatter.masked}'
+                            : (trustBalance > 0
+                                  ? 'Ditambah dana titipan ${CurrencyFormatter.format(trustBalance)}'
+                                  : 'Dana titipan nombok ${CurrencyFormatter.format(trustBalance.abs())}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tt.labelSmall?.copyWith(
+                          color: Colors.white.withValues(alpha: 0.92),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 14,
+                      color: Colors.white.withValues(alpha: 0.85),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 18),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),

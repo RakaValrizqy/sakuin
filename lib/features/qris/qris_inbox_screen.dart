@@ -16,6 +16,7 @@ import 'package:sakuin/features/debt/settle_debt_from_income_sheet.dart';
 import 'package:sakuin/features/receipt/split_bill_screen.dart';
 import 'package:sakuin/features/transaction/split_transaction_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
+import 'package:sakuin/features/trust/trust_form_sheet.dart';
 import 'package:sakuin/features/wallet/income_allocation_sheet.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
 
@@ -853,6 +854,56 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
     }
   }
 
+  Future<void> _recordDraftToTrustFund(
+    ImportedQrisDraft draft,
+    List<WalletWithBalance> wallets,
+  ) async {
+    if (wallets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Buat minimal 1 dompet terlebih dahulu')),
+      );
+      return;
+    }
+    final isIncome = draft.txType == 'income';
+    final walletId =
+        (draft.suggestedWalletId != null &&
+            wallets.any((w) => w.wallet.id == draft.suggestedWalletId))
+        ? draft.suggestedWalletId!
+        : wallets.first.wallet.id;
+    final lowerMerchant = draft.merchantName.trim().toLowerCase();
+    final isGeneric =
+        lowerMerchant == 'pembayaran qris' ||
+        lowerMerchant.startsWith('transaksi ') ||
+        lowerMerchant.startsWith('dana masuk ');
+
+    final saved = await showRecordToTrustFundSheet(
+      context,
+      initialEntryType: isIncome ? 'deposit' : 'spend',
+      initialAmount: draft.amount,
+      initialWalletId: walletId,
+      initialTitle: isGeneric ? null : draft.merchantName,
+      initialMerchantName: isIncome || isGeneric ? null : draft.merchantName,
+      initialNote: draft.bankName,
+      externalRef: 'qris:${draft.emailUid}',
+      initialOccurredAt: DateTime.fromMillisecondsSinceEpoch(draft.occurredAt)
+          .toLocal(),
+    );
+    if (saved == true) {
+      await ref.read(qrisSyncServiceProvider).markDraftConfirmed(draft.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isIncome
+                  ? 'Dana masuk ${CurrencyFormatter.format(draft.amount)} dicatat ke Dana Titipan'
+                  : 'Pemakaian ${CurrencyFormatter.format(draft.amount)} dicatat ke Dana Titipan',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final draftsAsync = ref.watch(pendingQrisDraftsProvider);
@@ -1514,7 +1565,7 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
                                                       .dismissDraft(draft.id),
                                                   child: const Text('Abaikan'),
                                                 ),
-                                                if (isIncome)
+                                                if (isIncome) ...[
                                                   OutlinedButton.icon(
                                                     onPressed: () =>
                                                         _settleDebtFromDraft(
@@ -1529,7 +1580,36 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
                                                       'Lunasin Piutang',
                                                     ),
                                                   ),
+                                                  OutlinedButton.icon(
+                                                    onPressed: () =>
+                                                        _recordDraftToTrustFund(
+                                                          draft,
+                                                          wallets,
+                                                        ),
+                                                    icon: const Icon(
+                                                      Icons.card_travel_rounded,
+                                                      size: 16,
+                                                    ),
+                                                    label: const Text(
+                                                      'Masuk Titipan',
+                                                    ),
+                                                  ),
+                                                ],
                                                 if (!isIncome) ...[
+                                                  OutlinedButton.icon(
+                                                    onPressed: () =>
+                                                        _recordDraftToTrustFund(
+                                                          draft,
+                                                          wallets,
+                                                        ),
+                                                    icon: const Icon(
+                                                      Icons.card_travel_rounded,
+                                                      size: 16,
+                                                    ),
+                                                    label: const Text(
+                                                      'Pakai Titipan',
+                                                    ),
+                                                  ),
                                                   OutlinedButton.icon(
                                                     onPressed: () =>
                                                         _splitDraft(

@@ -436,8 +436,11 @@ class _UnallocatedAuditSheetState extends ConsumerState<UnallocatedAuditSheet> {
                                               ? Icons.swap_horiz_rounded
                                               : (e.kind == 'initial'
                                                     ? Icons.flag_outlined
-                                                    : Icons
-                                                          .handshake_outlined)),
+                                                    : (e.kind == 'trust'
+                                                          ? Icons
+                                                                .card_travel_rounded
+                                                          : Icons
+                                                                .handshake_outlined))),
                                     size: 20,
                                     color: e.delta < 0
                                         ? AppColors.expense(context)

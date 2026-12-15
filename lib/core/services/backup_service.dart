@@ -19,6 +19,7 @@ class BackupPreview {
     required this.debtCount,
     required this.budgetCount,
     required this.recurringCount,
+    this.trustFundCount = 0,
     required this.rawData,
   });
 
@@ -30,13 +31,14 @@ class BackupPreview {
   final int debtCount;
   final int budgetCount;
   final int recurringCount;
+  final int trustFundCount;
   final Map<String, dynamic> rawData;
 }
 
 class BackupService {
   BackupService(this._db);
 
-  static const int currentBackupVersion = 6;
+  static const int currentBackupVersion = 7;
   final AppDatabase _db;
 
   Future<String> buildJsonBackup() async {
@@ -52,6 +54,8 @@ class BackupService {
     final debts = await _db.select(_db.debts).get();
     final debtPayments = await _db.select(_db.debtPayments).get();
     final budgets = await _db.select(_db.budgets).get();
+    final trustFunds = await _db.select(_db.trustFunds).get();
+    final trustEntries = await _db.select(_db.trustEntries).get();
 
     final payload = {
       'app': 'sakuin',
@@ -71,6 +75,8 @@ class BackupService {
         'debts': debts.map((e) => e.toJson()).toList(),
         'debt_payments': debtPayments.map((e) => e.toJson()).toList(),
         'budgets': budgets.map((e) => e.toJson()).toList(),
+        'trust_funds': trustFunds.map((e) => e.toJson()).toList(),
+        'trust_entries': trustEntries.map((e) => e.toJson()).toList(),
       },
     };
 
@@ -169,6 +175,7 @@ class BackupService {
       debtCount: listOf('debts').length,
       budgetCount: listOf('budgets').length,
       recurringCount: listOf('recurring_rules').length,
+      trustFundCount: listOf('trust_funds').length,
       rawData: data,
     );
   }
@@ -197,9 +204,13 @@ class BackupService {
     final debtRows = tableRows('debts');
     final debtPaymentRows = tableRows('debt_payments');
     final budgetRows = tableRows('budgets');
+    final trustFundRows = tableRows('trust_funds');
+    final trustEntryRows = tableRows('trust_entries');
 
     await _db.transaction(() async {
       if (replaceExisting) {
+        await _db.delete(_db.trustEntries).go();
+        await _db.delete(_db.trustFunds).go();
         await _db.delete(_db.debtPayments).go();
         await _db.delete(_db.debts).go();
         await _db.delete(_db.people).go();
@@ -285,6 +296,18 @@ class BackupService {
           await _db
               .into(_db.budgets)
               .insert(b, mode: InsertMode.insertOrReplace);
+        }
+        for (final row in trustFundRows) {
+          final tf = TrustFund.fromJson(row);
+          await _db
+              .into(_db.trustFunds)
+              .insert(tf, mode: InsertMode.insertOrReplace);
+        }
+        for (final row in trustEntryRows) {
+          final te = TrustEntry.fromJson(row);
+          await _db
+              .into(_db.trustEntries)
+              .insert(te, mode: InsertMode.insertOrReplace);
         }
       } else {
         // Mode Gabung (Merge): petakan ID lama -> ID baru agar tidak bentrok
@@ -416,11 +439,12 @@ class BackupService {
           }
         }
 
+        final insertedClaimTxByOldEntryId = <int, int>{};
         for (final row in txRows) {
           final t = Transaction.fromJson(row);
           final mappedWallet = walletIdMap[t.walletId];
           if (mappedWallet == null) continue;
-          await _db
+          final newTxId = await _db
               .into(_db.transactions)
               .insert(
                 TransactionsCompanion.insert(
@@ -451,6 +475,15 @@ class BackupService {
                   updatedAt: t.updatedAt,
                 ),
               );
+          if (t.externalRef != null &&
+              t.externalRef!.startsWith('trust_claim:')) {
+            final oldEntryId = int.tryParse(
+              t.externalRef!.substring('trust_claim:'.length),
+            );
+            if (oldEntryId != null) {
+              insertedClaimTxByOldEntryId[oldEntryId] = newTxId;
+            }
+          }
         }
 
         for (final row in memoryRows) {
@@ -551,6 +584,68 @@ class BackupService {
                   note: Value(dp.note),
                 ),
               );
+        }
+
+        final trustFundIdMap = <int, int>{};
+        for (final row in trustFundRows) {
+          final tf = TrustFund.fromJson(row);
+          final newId = await _db
+              .into(_db.trustFunds)
+              .insert(
+                TrustFundsCompanion.insert(
+                  title: tf.title,
+                  ownerName: tf.ownerName,
+                  note: Value(tf.note),
+                  icon: Value(tf.icon),
+                  color: tf.color,
+                  status: Value(tf.status),
+                  createdAt: tf.createdAt,
+                  closedAt: Value(tf.closedAt),
+                ),
+              );
+          trustFundIdMap[tf.id] = newId;
+        }
+
+        for (final row in trustEntryRows) {
+          final te = TrustEntry.fromJson(row);
+          final mappedFund = trustFundIdMap[te.trustFundId];
+          if (mappedFund == null) continue;
+          String? mappedRef = te.externalRef;
+          if (mappedRef != null && mappedRef.startsWith('debt:')) {
+            final oldDebtId = int.tryParse(mappedRef.substring('debt:'.length));
+            if (oldDebtId != null && debtIdMap.containsKey(oldDebtId)) {
+              mappedRef = 'debt:${debtIdMap[oldDebtId]}';
+            }
+          }
+          final newEntryId = await _db
+              .into(_db.trustEntries)
+              .insert(
+                TrustEntriesCompanion.insert(
+                  trustFundId: mappedFund,
+                  entryType: te.entryType,
+                  amount: te.amount,
+                  walletId: Value(
+                    te.walletId == null ? null : walletIdMap[te.walletId],
+                  ),
+                  title: te.title,
+                  merchantName: Value(te.merchantName),
+                  note: Value(te.note),
+                  externalRef: Value(mappedRef),
+                  occurredAt: te.occurredAt,
+                  dayKey: te.dayKey,
+                  createdAt: te.createdAt,
+                ),
+              );
+          final linkedTxId = insertedClaimTxByOldEntryId[te.id];
+          if (linkedTxId != null) {
+            await (_db.update(
+              _db.transactions,
+            )..where((t) => t.id.equals(linkedTxId))).write(
+              TransactionsCompanion(
+                externalRef: Value('trust_claim:$newEntryId'),
+              ),
+            );
+          }
         }
       }
       // Pastikan seluruh pos dari backup lama (v2-v5) maupun v6 terkonsolidasi rapi sebagai Pos Global

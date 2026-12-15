@@ -17,6 +17,8 @@ import 'package:sakuin/features/category/category_form_sheet.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
 import 'package:sakuin/features/debt/settle_debt_from_income_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
+import 'package:sakuin/features/trust/trust_form_sheet.dart';
+import 'package:sakuin/features/trust/trust_providers.dart';
 import 'package:sakuin/features/wallet/income_allocation_sheet.dart';
 import 'package:sakuin/features/wallet/wallet_form_sheet.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
@@ -487,6 +489,7 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                   d.remaining > 0,
             )
             .length;
+    final openTrustFunds = ref.watch(openTrustFundsProvider);
     final haptics = ref.watch(settingsProvider.select((s) => s.hapticsEnabled));
 
     if (_walletId == null && wallets.isNotEmpty) {
@@ -970,6 +973,70 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                                 }
                               },
                               child: const Text('Lunasin'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (!isEdit &&
+                      _type != 'transfer' &&
+                      openTrustFunds.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Card(
+                      color: cs.secondaryContainer.withValues(alpha: 0.45),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.card_travel_rounded, color: cs.primary),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Transaksi Dana Titipan?',
+                                    style: tt.labelLarge?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${openTrustFunds.length} titipan aktif — saldo dompet tetap update tanpa masuk laporan pribadi',
+                                    style: tt.bodySmall?.copyWith(
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton.tonal(
+                              onPressed: () async {
+                                final amt = _parsedAmount;
+                                final saved = await showRecordToTrustFundSheet(
+                                  context,
+                                  initialEntryType: _type == 'income'
+                                      ? 'deposit'
+                                      : 'spend',
+                                  initialAmount: amt > 0 ? amt : null,
+                                  initialWalletId: _walletId,
+                                  initialTitle: _itemCtrl.text.trim(),
+                                  initialMerchantName: _merchantCtrl.text
+                                      .trim(),
+                                  initialNote: _noteCtrl.text.trim(),
+                                  initialOccurredAt: _occurredAt,
+                                );
+                                if (saved == true && context.mounted) {
+                                  Navigator.of(context).pop(true);
+                                }
+                              },
+                              child: Text(
+                                _type == 'income' ? 'Masuk' : 'Pakai',
+                              ),
                             ),
                           ],
                         ),

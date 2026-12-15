@@ -11,6 +11,8 @@ import 'package:sakuin/features/recurring/recurring_screen.dart';
 import 'package:sakuin/features/settings/backup_screen.dart';
 import 'package:sakuin/features/settings/settings_screen.dart';
 import 'package:sakuin/features/transaction/transaction_list_screen.dart';
+import 'package:sakuin/features/trust/trust_list_screen.dart';
+import 'package:sakuin/features/trust/trust_providers.dart';
 
 class MoreScreen extends ConsumerWidget {
   const MoreScreen({super.key});
@@ -19,6 +21,7 @@ class MoreScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final pendingQrisCount =
         ref.watch(pendingQrisDraftsProvider).valueOrNull?.length ?? 0;
+    final openTrustCount = ref.watch(openTrustFundsProvider).length;
     final appVersion = ref.watch(appVersionInfoProvider).valueOrNull;
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
@@ -53,6 +56,24 @@ class MoreScreen extends ConsumerWidget {
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => push(const DebtListScreen()),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.card_travel_rounded),
+                  title: const Text('Dana Titipan'),
+                  subtitle: const Text(
+                    'Kelola uang titipan orang lain terpisah dari keuangan pribadi',
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (openTrustCount > 0)
+                        Badge.count(count: openTrustCount),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.chevron_right_rounded),
+                    ],
+                  ),
+                  onTap: () => push(const TrustListScreen()),
                 ),
                 const Divider(height: 1),
                 ListTile(
