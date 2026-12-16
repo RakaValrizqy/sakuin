@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/constants/app_colors.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/db/db_provider.dart';
+import 'package:sakuin/core/providers/clock_provider.dart';
 import 'package:sakuin/core/services/settings_service.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
@@ -33,7 +34,7 @@ class SafeToSpendConfigNotifier extends StateNotifier<SafeToSpendConfig> {
 
 final todayTransactionsProvider = StreamProvider<List<Transaction>>((ref) {
   final db = ref.watch(appDatabaseProvider);
-  final todayKey = AppDateUtils.toDayKey(DateTime.now());
+  final todayKey = ref.watch(currentDayKeyProvider);
   return db.watchTransactionsForDay(todayKey);
 });
 
@@ -198,10 +199,11 @@ class SafeToSpendCard extends ConsumerWidget {
     final startDay = ref.watch(
       settingsProvider.select((s) => s.periodStartDay),
     );
-    // Pastikan rebuild saat transaksi berubah
+    // Pastikan rebuild saat transaksi atau tanggal hari ini berubah
     ref.watch(transactionRevisionProvider);
+    final todayKey = ref.watch(currentDayKeyProvider);
 
-    final now = DateTime.now();
+    final now = AppDateUtils.fromDayKey(todayKey);
     final period = AppDateUtils.periodForDate(now, startDay);
 
     final globalBudget = budgets

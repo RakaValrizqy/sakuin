@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/db/db_provider.dart';
+import 'package:sakuin/core/providers/clock_provider.dart';
 import 'package:sakuin/core/services/notification_service.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
@@ -17,7 +18,7 @@ final recurringRulesProvider = StreamProvider<List<RecurringRule>>((ref) {
 
 final pendingRecurringRulesProvider = Provider<List<RecurringRule>>((ref) {
   final rules = ref.watch(recurringRulesProvider).valueOrNull ?? const [];
-  final todayKey = AppDateUtils.toDayKey(DateTime.now());
+  final todayKey = ref.watch(currentDayKeyProvider);
   return rules
       .where((r) => r.isActive && !r.autoCreate && r.nextDue <= todayKey)
       .toList();

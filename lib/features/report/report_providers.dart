@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/db/db_provider.dart';
+import 'package:sakuin/core/providers/clock_provider.dart';
 import 'package:sakuin/core/services/settings_service.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/spending_insights_calculator.dart';
@@ -27,10 +28,12 @@ final reportTypeProvider = StateProvider<String>((ref) => 'expense');
 
 final activeReportPeriodProvider = Provider<DatePeriod>((ref) {
   final startDay = ref.watch(settingsProvider.select((s) => s.periodStartDay));
+  final todayKey = ref.watch(currentDayKeyProvider);
   final sel = ref.watch(reportPeriodSelectionProvider);
   return AppDateUtils.periodForPreset(
     sel.preset,
     startDay,
+    now: AppDateUtils.fromDayKey(todayKey),
     customStart: sel.customStart,
     customEnd: sel.customEnd,
   );

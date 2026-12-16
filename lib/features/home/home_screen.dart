@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/constants/app_colors.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/db/db_provider.dart';
+import 'package:sakuin/core/providers/clock_provider.dart';
 import 'package:sakuin/core/services/auto_backup_service.dart';
 import 'package:sakuin/core/services/qris_sync_service.dart';
 import 'package:sakuin/core/services/settings_service.dart';
@@ -29,7 +30,11 @@ import 'package:sakuin/features/wallet/wallet_providers.dart';
 final currentPeriodSummaryProvider = StreamProvider<PeriodSummary>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final startDay = ref.watch(settingsProvider.select((s) => s.periodStartDay));
-  final period = AppDateUtils.periodForDate(DateTime.now(), startDay);
+  final todayKey = ref.watch(currentDayKeyProvider);
+  final period = AppDateUtils.periodForDate(
+    AppDateUtils.fromDayKey(todayKey),
+    startDay,
+  );
   return db.watchPeriodSummary(period.startDayKey, period.endDayKey);
 });
 
@@ -115,7 +120,11 @@ class HomeScreen extends ConsumerWidget {
     final quickSaveMode = ref.watch(
       settingsProvider.select((s) => s.quickSaveMode),
     );
-    final period = AppDateUtils.periodForDate(DateTime.now(), startDay);
+    final todayKey = ref.watch(currentDayKeyProvider);
+    final period = AppDateUtils.periodForDate(
+      AppDateUtils.fromDayKey(todayKey),
+      startDay,
+    );
 
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;

@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/db/db_provider.dart';
+import 'package:sakuin/core/providers/clock_provider.dart';
 import 'package:sakuin/core/services/settings_service.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
@@ -42,10 +43,11 @@ final budgetProgressListProvider = FutureProvider<List<BudgetProgress>>((
 ) async {
   final db = ref.watch(appDatabaseProvider);
   final startDay = ref.watch(settingsProvider.select((s) => s.periodStartDay));
+  final todayKey = ref.watch(currentDayKeyProvider);
   ref.watch(transactionRevisionProvider);
   ref.watch(budgetsRevisionProvider);
 
-  final now = DateTime.now();
+  final now = AppDateUtils.fromDayKey(todayKey);
   final period = AppDateUtils.periodForDate(now, startDay);
   final remainingDays = period.remainingDaysFrom(now);
 
