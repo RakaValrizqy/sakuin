@@ -9,6 +9,7 @@ import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
 import 'package:sakuin/core/widgets/category_icon.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/transaction/transaction_form_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 import 'package:sakuin/features/wallet/transfer_sheet.dart';
@@ -111,7 +112,7 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
         ref.watch(allWalletsWithBalancesProvider).valueOrNull ?? const [];
     final wb = wallets.where((e) => e.wallet.id == widget.walletId).firstOrNull;
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final muted = AppColors.textMuted(context);
 
     if (wb == null) {
       return Scaffold(
@@ -137,170 +138,209 @@ class _WalletDetailScreenState extends ConsumerState<WalletDetailScreen> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
           children: [
             // Kartu Saldo Utama Dompet
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        CategoryIconBadge(
-                          iconKey: wb.wallet.icon,
-                          colorValue: wb.wallet.color,
-                          size: 48,
-                          iconSize: 24,
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                walletTypeLabel(wb.wallet.type),
-                                style: tt.bodyMedium?.copyWith(
-                                  color: cs.onSurfaceVariant,
+            NeobankCard(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      CategoryIconBadge(
+                        iconKey: wb.wallet.icon,
+                        colorValue: wb.wallet.color,
+                        size: 48,
+                        iconSize: 24,
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Text(
+                                  walletTypeLabel(wb.wallet.type),
+                                  style: tt.bodySmall?.copyWith(color: muted),
                                 ),
-                              ),
-                              AmountText(
-                                amount: wb.balance,
-                                style: tt.headlineMedium,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              final ok = await showTransferSheet(
-                                context,
-                                initialFromWalletId: wb.wallet.id,
-                              );
-                              if (ok == true) _loadData();
-                            },
-                            icon: const Icon(Icons.swap_horiz_rounded),
-                            label: const Text('Transfer'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _adjustBalance(wb),
-                            icon: const Icon(Icons.tune_rounded),
-                            label: const Text('Koreksi Saldo'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.tonalIcon(
-                        onPressed: () async {
-                          await Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => WalletLedgerScreen(
-                                walletId: wb.wallet.id,
-                                walletName: wb.wallet.name,
-                              ),
+                                if (!wb.wallet.includeInTotal) ...[
+                                  const SizedBox(width: 8),
+                                  NeobankStatusPill(
+                                    label: 'Di luar total',
+                                    color: muted,
+                                    backgroundColor: AppColors.surfaceSubtle(
+                                      context,
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
-                          );
-                          _loadData();
-                        },
-                        icon: const Icon(Icons.receipt_long_rounded, size: 18),
-                        label: const Text(
-                          'Lihat Mutasi Lengkap & Saldo Berjalan',
+                            const SizedBox(height: 4),
+                            AmountText(
+                              amount: wb.balance,
+                              style: tt.headlineMedium,
+                            ),
+                          ],
                         ),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final ok = await showTransferSheet(
+                              context,
+                              initialFromWalletId: wb.wallet.id,
+                            );
+                            if (ok == true) _loadData();
+                          },
+                          icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                          label: const Text('Transfer'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _adjustBalance(wb),
+                          icon: const Icon(Icons.tune_rounded, size: 18),
+                          label: const Text('Koreksi Saldo'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.tonalIcon(
+                      onPressed: () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => WalletLedgerScreen(
+                              walletId: wb.wallet.id,
+                              walletName: wb.wallet.name,
+                            ),
+                          ),
+                        );
+                        _loadData();
+                      },
+                      icon: const Icon(Icons.receipt_long_rounded, size: 18),
+                      label: const Text('Mutasi Lengkap & Saldo Berjalan'),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 18),
 
             // Tren 14 Hari Terakhir
-            Text('Arus Kas 14 Hari Terakhir', style: tt.titleMedium),
-            const SizedBox(height: 8),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: SizedBox(
-                  height: 110,
-                  child: _loading
-                      ? const Center(child: CircularProgressIndicator())
-                      : (_trend.isEmpty
-                            ? Center(
-                                child: Text(
-                                  'Belum ada aktivitas 14 hari terakhir',
-                                  style: tt.bodySmall?.copyWith(
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ),
-                              )
-                            : CustomPaint(
-                                size: const Size(double.infinity, 110),
-                                painter: _WalletMiniBarPainter(
-                                  points: _trend,
-                                  incomeColor: AppColors.income(context),
-                                  expenseColor: AppColors.expense(context),
-                                  gridColor: cs.outlineVariant.withValues(
-                                    alpha: 0.4,
-                                  ),
-                                ),
-                              )),
-                ),
+            NeobankSectionHeader(
+              title: 'Arus Kas 14 Hari Terakhir',
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _LegendDot(color: AppColors.income(context), label: 'Masuk'),
+                  const SizedBox(width: 12),
+                  _LegendDot(
+                    color: AppColors.expense(context),
+                    label: 'Keluar',
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 18),
+            NeobankCard(
+              padding: const EdgeInsets.all(16),
+              child: SizedBox(
+                height: 112,
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : (_trend.isEmpty
+                          ? Center(
+                              child: Text(
+                                'Belum ada aktivitas 14 hari terakhir',
+                                style: tt.bodySmall?.copyWith(color: muted),
+                              ),
+                            )
+                          : CustomPaint(
+                              size: const Size(double.infinity, 112),
+                              painter: _WalletMiniBarPainter(
+                                points: _trend,
+                                incomeColor: AppColors.income(context),
+                                expenseColor: AppColors.expense(context),
+                                gridColor: AppColors.border(context),
+                              ),
+                            )),
+              ),
+            ),
 
             // Riwayat Transaksi Dompet
-            Text('Riwayat Transaksi Dompet', style: tt.titleMedium),
-            const SizedBox(height: 8),
+            NeobankSectionHeader(
+              title: 'Riwayat Transaksi',
+              trailingLabel: _transactions.isNotEmpty
+                  ? '${_transactions.length} terbaru'
+                  : null,
+            ),
             if (_loading)
               const Padding(
                 padding: EdgeInsets.all(24),
                 child: Center(child: CircularProgressIndicator()),
               )
             else if (_transactions.isEmpty)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Text(
-                    'Belum ada transaksi pada dompet ini.',
-                    style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-                  ),
+              NeobankCard(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  'Belum ada transaksi pada dompet ini',
+                  style: tt.bodyMedium?.copyWith(color: muted),
                 ),
               )
             else
-              Card(
-                child: Column(
-                  children: [
-                    for (var i = 0; i < _transactions.length; i++) ...[
-                      if (i > 0) const Divider(height: 1),
-                      _WalletTxRow(
-                        detail: _transactions[i],
-                        currentWalletId: wb.wallet.id,
-                        onTap: () async {
-                          final changed = await showTransactionFormSheet(
-                            context,
-                            existing: _transactions[i],
-                          );
-                          if (changed == true) _loadData();
-                        },
-                      ),
-                    ],
-                  ],
-                ),
+              NeobankGroupedCard(
+                dividerIndent: 68,
+                children: [
+                  for (final detail in _transactions)
+                    _WalletTxRow(
+                      detail: detail,
+                      currentWalletId: wb.wallet.id,
+                      onTap: () async {
+                        final changed = await showTransactionFormSheet(
+                          context,
+                          existing: detail,
+                        );
+                        if (changed == true) _loadData();
+                      },
+                    ),
+                ],
               ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _LegendDot extends StatelessWidget {
+  const _LegendDot({required this.color, required this.label});
+
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(color: AppColors.textMuted(context)),
+        ),
+      ],
     );
   }
 }
@@ -320,6 +360,8 @@ class _WalletTxRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final tx = detail.transaction;
     final date = DateTime.fromMillisecondsSinceEpoch(tx.occurredAt).toLocal();
+    final tt = Theme.of(context).textTheme;
+    final muted = AppColors.textMuted(context);
     final isTransferIn =
         tx.type == 'transfer' && tx.toWalletId == currentWalletId;
     final title = tx.type == 'transfer'
@@ -329,29 +371,57 @@ class _WalletTxRow extends StatelessWidget {
         : (tx.itemName ?? detail.category?.name ?? 'Transaksi');
 
     final pocketTag = tx.type != 'transfer' && detail.pocketName != null
-        ? ' • Pos ${detail.pocketName}'
+        ? ' · Pos ${detail.pocketName}'
         : '';
 
-    return ListTile(
+    return InkWell(
       onTap: onTap,
-      leading: CategoryIconBadge(
-        iconKey: tx.type == 'transfer'
-            ? 'admin_fee'
-            : (detail.category?.icon ?? 'other'),
-        colorValue: tx.type == 'transfer'
-            ? AppColors.transfer(context).toARGB32()
-            : (detail.category?.color ?? 0xFF64748B),
-        size: 40,
-        iconSize: 20,
-      ),
-      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text('${AppDateUtils.formatDayDate(date)}$pocketTag'),
-      trailing: AmountText(
-        amount: tx.amount,
-        type: tx.type == 'transfer'
-            ? (isTransferIn ? 'income' : 'transfer')
-            : tx.type,
-        signed: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            CategoryIconBadge(
+              iconKey: tx.type == 'transfer'
+                  ? 'admin_fee'
+                  : (detail.category?.icon ?? 'other'),
+              colorValue: tx.type == 'transfer'
+                  ? AppColors.transfer(context).toARGB32()
+                  : (detail.category?.color ?? 0xFF64748B),
+              size: 40,
+              iconSize: 20,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tt.titleSmall,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${AppDateUtils.formatDayDate(date)}$pocketTag',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tt.bodySmall?.copyWith(color: muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            AmountText(
+              amount: tx.amount,
+              type: tx.type == 'transfer'
+                  ? (isTransferIn ? 'income' : 'transfer')
+                  : tx.type,
+              signed: true,
+              style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
       ),
     );
   }

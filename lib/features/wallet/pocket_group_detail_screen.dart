@@ -12,6 +12,7 @@ import 'package:sakuin/core/utils/spending_insights_calculator.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
 import 'package:sakuin/core/widgets/category_icon.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/core/widgets/nominal_shortcut_bar.dart';
 import 'package:sakuin/features/transaction/transaction_form_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
@@ -78,7 +79,8 @@ class _PocketGroupDetailScreenState
                 children: [
                   Text(
                     'Atur target saldo & tanggal pencapaian untuk menghitung saran setoran tabungan otomatis.',
-                    style: Theme.of(ctx).textTheme.bodySmall,
+                    style: Theme.of(ctx).textTheme.bodySmall
+                        ?.copyWith(color: AppColors.textMuted(ctx)),
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -99,7 +101,7 @@ class _PocketGroupDetailScreenState
                     'Target tanggal (opsional)',
                     style: Theme.of(ctx).textTheme.labelMedium,
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
@@ -268,8 +270,14 @@ class _PocketGroupDetailScreenState
 
     final period = AppDateUtils.periodForDate(DateTime.now(), startDay);
     final db = ref.read(appDatabaseProvider);
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final muted = AppColors.textMuted(context);
+    final accent = AppColors.accent(context);
+    final baseColor = Color(colorValue);
+    final displayColor =
+        AppColors.isDark(context) && baseColor.computeLuminance() < 0.16
+        ? Color.lerp(baseColor, Colors.white, 0.28) ?? baseColor
+        : baseColor;
 
     return Scaffold(
       appBar: AppBar(
@@ -322,355 +330,378 @@ class _PocketGroupDetailScreenState
               : null;
 
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
             children: [
               // 1. Kartu Ringkasan Saldo Gabungan & Target
-              Card(
-                color: Color(colorValue).withValues(alpha: 0.14),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          CategoryIconBadge(
-                            iconKey: iconKey,
-                            colorValue: colorValue,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  groupPockets.length > 1
-                                      ? '$title (${groupPockets.length} saku)'
-                                      : title,
-                                  style: tt.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                Text(
-                                  'Total saldo gabungan saat ini',
-                                  style: tt.bodySmall?.copyWith(
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      AmountText(
-                        amount: totalBalance,
-                        style: tt.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
+              NeobankCard(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        CategoryIconBadge(
+                          iconKey: iconKey,
+                          colorValue: colorValue,
+                          size: 46,
+                          iconSize: 22,
                         ),
-                      ),
-                      if (progress != null) ...[
-                        const SizedBox(height: 12),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Target: ${CurrencyFormatter.format(totalTarget)}',
-                              style: tt.labelMedium,
-                            ),
-                            Text(
-                              '${(progress * 100).round()}%',
-                              style: tt.labelMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: Color(colorValue),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                groupPockets.length > 1
+                                    ? '$title (${groupPockets.length} saku)'
+                                    : title,
+                                style: tt.titleMedium,
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: LinearProgressIndicator(
-                            value: progress,
-                            minHeight: 8,
-                            color: Color(colorValue),
-                            backgroundColor: cs.surfaceContainerHighest,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          totalBalance >= totalTarget
-                              ? 'Target tercapai!'
-                              : 'Kurang ${CurrencyFormatter.format(totalTarget - totalBalance)} lagi',
-                          style: tt.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                        Builder(
-                          builder: (_) {
-                            final proj = SavingsGoalCalculator.calculate(
-                              currentBalance: totalBalance,
-                              targetAmount: totalTarget,
-                              targetDateDayKey: targetDateKey,
-                            );
-                            final simMonthly =
-                                AmountParser.parse(_simMonthlyCtrl.text) ?? 0;
-                            final simResult = simMonthly > 0
-                                ? SavingsGoalCalculator.estimateCompletion(
-                                    remainingAmount: proj.remainingAmount,
-                                    monthlyContribution: simMonthly,
-                                  )
-                                : null;
-                            return Container(
-                              margin: const EdgeInsets.only(top: 10),
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: cs.surface.withValues(alpha: 0.72),
-                                borderRadius: BorderRadius.circular(14),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Total saldo pos saat ini',
+                                style: tt.bodySmall?.copyWith(color: muted),
                               ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Icon(
-                                        Icons.calculate_outlined,
-                                        size: 16,
-                                        color: cs.primary,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: Text(
-                                          'Kalkulator Target Tabungan',
-                                          style: tt.labelLarge?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
-                                      TextButton(
-                                        style: TextButton.styleFrom(
-                                          visualDensity: VisualDensity.compact,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                          ),
-                                        ),
-                                        onPressed: () => _editGroupTarget(
-                                          groupPockets,
-                                          totalTarget,
-                                          targetDateKey,
-                                        ),
-                                        child: const Text('Ubah'),
-                                      ),
-                                    ],
-                                  ),
-                                  if (proj.targetDate != null) ...[
-                                    Text(
-                                      proj.isAchieved
-                                          ? 'Target ${AppDateUtils.formatShortDate(proj.targetDate!)} sudah tercapai!'
-                                          : 'Target ${AppDateUtils.formatShortDate(proj.targetDate!)} (${proj.daysRemaining} hari lagi)',
-                                      style: tt.bodySmall?.copyWith(
-                                        color: cs.onSurfaceVariant,
-                                      ),
-                                    ),
-                                    if (!proj.isAchieved) ...[
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        'Saran setoran: ${CurrencyFormatter.format(proj.requiredPerMonth ?? 0)}/bulan (${CurrencyFormatter.format(proj.requiredPerDay ?? 0)}/hari)',
-                                        style: tt.bodyMedium?.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                          color: cs.primary,
-                                        ),
-                                      ),
-                                    ],
-                                  ] else if (!proj.isAchieved) ...[
-                                    Text(
-                                      'Atur target tanggal untuk hitung saran setoran bulanan, atau simulasikan di bawah:',
-                                      style: tt.bodySmall?.copyWith(
-                                        color: cs.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                  if (!proj.isAchieved) ...[
-                                    const SizedBox(height: 8),
-                                    TextField(
-                                      controller: _simMonthlyCtrl,
-                                      keyboardType: TextInputType.number,
-                                      inputFormatters: [
-                                        ThousandsSeparatorInputFormatter(),
-                                      ],
-                                      onChanged: (_) => setState(() {}),
-                                      decoration: const InputDecoration(
-                                        isDense: true,
-                                        labelText:
-                                            'Simulasi: kalau nabung per bulan',
-                                        prefixText: 'Rp ',
-                                        hintText: 'Contoh: 500.000',
-                                      ),
-                                    ),
-                                    if (simResult != null) ...[
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        'Estimasi tercapai dalam ${simResult.monthsNeeded} bulan (${AppDateUtils.formatShortDate(simResult.estimatedDate)})',
-                                        style: tt.labelMedium?.copyWith(
-                                          color: AppColors.income(context),
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                      ] else ...[
-                        const SizedBox(height: 8),
-                        TextButton.icon(
-                          style: TextButton.styleFrom(
-                            padding: EdgeInsets.zero,
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          onPressed: () => _editGroupTarget(
-                            groupPockets,
-                            totalTarget,
-                            targetDateKey,
-                          ),
-                          icon: const Icon(Icons.flag_outlined, size: 16),
-                          label: const Text(
-                            'Atur target & kalkulator tabungan',
+                            ],
                           ),
                         ),
                       ],
-                      const Divider(height: 22),
+                    ),
+                    const SizedBox(height: 16),
+                    AmountText(
+                      amount: totalBalance,
+                      type: totalBalance < 0 ? 'expense' : null,
+                      style: tt.headlineMedium,
+                    ),
+                    if (progress != null) ...[
+                      const SizedBox(height: 16),
                       Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Terpakai (${period.label})',
-                                  style: tt.labelSmall?.copyWith(
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                AmountText(
-                                  amount: periodExpense,
-                                  type: 'expense',
-                                  style: tt.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.expense(context),
-                                  ),
-                                ),
+                          Text(
+                            'Target ${CurrencyFormatter.format(totalTarget)}',
+                            style: tt.labelMedium?.copyWith(
+                              color: muted,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
                               ],
                             ),
                           ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Pemasukan Langsung',
-                                  style: tt.labelSmall?.copyWith(
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                AmountText(
-                                  amount: periodIncome,
-                                  type: 'income',
-                                  style: tt.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.income(context),
-                                  ),
-                                ),
+                          Text(
+                            '${(progress * 100).round()}%',
+                            style: tt.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: displayColor,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
                               ],
                             ),
                           ),
                         ],
                       ),
+                      const SizedBox(height: 8),
+                      NeobankProgressBar(
+                        value: progress,
+                        color: displayColor,
+                        height: 6,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        totalBalance >= totalTarget
+                            ? 'Target tercapai'
+                            : 'Kurang ${CurrencyFormatter.format(totalTarget - totalBalance)} lagi',
+                        style: tt.bodySmall?.copyWith(
+                          color: totalBalance >= totalTarget
+                              ? AppColors.income(context)
+                              : muted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      Builder(
+                        builder: (_) {
+                          final proj = SavingsGoalCalculator.calculate(
+                            currentBalance: totalBalance,
+                            targetAmount: totalTarget,
+                            targetDateDayKey: targetDateKey,
+                          );
+                          final simMonthly =
+                              AmountParser.parse(_simMonthlyCtrl.text) ?? 0;
+                          final simResult = simMonthly > 0
+                              ? SavingsGoalCalculator.estimateCompletion(
+                                  remainingAmount: proj.remainingAmount,
+                                  monthlyContribution: simMonthly,
+                                )
+                              : null;
+                          return Container(
+                            margin: const EdgeInsets.only(top: 14),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceSubtle(context),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: AppColors.border(context),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.calculate_outlined,
+                                      size: 16,
+                                      color: accent,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Kalkulator Target Tabungan',
+                                        style: tt.titleSmall,
+                                      ),
+                                    ),
+                                    TextButton(
+                                      style: TextButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                        ),
+                                      ),
+                                      onPressed: () => _editGroupTarget(
+                                        groupPockets,
+                                        totalTarget,
+                                        targetDateKey,
+                                      ),
+                                      child: const Text('Ubah'),
+                                    ),
+                                  ],
+                                ),
+                                if (proj.targetDate != null) ...[
+                                  Text(
+                                    proj.isAchieved
+                                        ? 'Target ${AppDateUtils.formatShortDate(proj.targetDate!)} sudah tercapai'
+                                        : 'Target ${AppDateUtils.formatShortDate(proj.targetDate!)} (${proj.daysRemaining} hari lagi)',
+                                    style: tt.bodySmall?.copyWith(color: muted),
+                                  ),
+                                  if (!proj.isAchieved) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Saran setoran: ${CurrencyFormatter.format(proj.requiredPerMonth ?? 0)}/bln (${CurrencyFormatter.format(proj.requiredPerDay ?? 0)}/hari)',
+                                      style: tt.bodyMedium?.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                        color: accent,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ] else if (!proj.isAchieved) ...[
+                                  Text(
+                                    'Atur target tanggal untuk saran setoran bulanan, atau simulasikan di bawah.',
+                                    style: tt.bodySmall?.copyWith(color: muted),
+                                  ),
+                                ],
+                                if (!proj.isAchieved) ...[
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: _simMonthlyCtrl,
+                                    keyboardType: TextInputType.number,
+                                    inputFormatters: [
+                                      ThousandsSeparatorInputFormatter(),
+                                    ],
+                                    onChanged: (_) => setState(() {}),
+                                    decoration: const InputDecoration(
+                                      isDense: true,
+                                      labelText: 'Simulasi nabung per bulan',
+                                      prefixText: 'Rp ',
+                                      hintText: 'Contoh: 500.000',
+                                    ),
+                                  ),
+                                  if (simResult != null) ...[
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Estimasi tercapai dalam ${simResult.monthsNeeded} bulan (${AppDateUtils.formatShortDate(simResult.estimatedDate)})',
+                                      style: tt.labelMedium?.copyWith(
+                                        color: AppColors.income(context),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ] else ...[
+                      const SizedBox(height: 12),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => _editGroupTarget(
+                          groupPockets,
+                          totalTarget,
+                          targetDateKey,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.flag_outlined,
+                                size: 16,
+                                color: accent,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Atur target & kalkulator tabungan',
+                                style: tt.labelMedium?.copyWith(
+                                  color: accent,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
-                  ),
+                    const SizedBox(height: 16),
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: AppColors.border(context),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Terpakai (${period.label})',
+                                style: tt.labelSmall?.copyWith(color: muted),
+                              ),
+                              const SizedBox(height: 4),
+                              AmountText(
+                                amount: periodExpense,
+                                type: 'expense',
+                                style: tt.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Pemasukan Langsung',
+                                style: tt.labelSmall?.copyWith(color: muted),
+                              ),
+                              const SizedBox(height: 4),
+                              AmountText(
+                                amount: periodIncome,
+                                type: 'income',
+                                style: tt.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 16),
 
               // 2. Rincian per Saku (hanya tampil jika masih ada pos yang terikat ke dompet spesifik)
               if (groupPockets.any((p) => p.pocket.walletId != null)) ...[
-                Text('Rincian per Saku', style: tt.titleMedium),
-                const SizedBox(height: 8),
-                Card(
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < groupPockets.length; i++) ...[
-                        if (i > 0) const Divider(height: 1),
-                        Builder(
-                          builder: (ctx) {
-                            final p = groupPockets[i];
-                            final wb = walletById[p.pocket.walletId];
-                            return ListTile(
-                              leading: CategoryIconBadge(
-                                iconKey: wb?.wallet.icon ?? 'wallet',
-                                colorValue: wb?.wallet.color ?? colorValue,
-                                size: 38,
-                                iconSize: 18,
+                const NeobankSectionHeader(title: 'Rincian per Saku'),
+                NeobankGroupedCard(
+                  dividerIndent: 68,
+                  children: [
+                    for (final p in groupPockets)
+                      Builder(
+                        builder: (_) {
+                          final wb = walletById[p.pocket.walletId];
+                          return InkWell(
+                            onTap: wb == null
+                                ? null
+                                : () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => WalletDetailScreen(
+                                        walletId: wb.wallet.id,
+                                      ),
+                                    ),
+                                  ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 12,
                               ),
-                              title: Text(wb?.wallet.name ?? 'Pos Global'),
-                              subtitle: Text(
-                                wb != null
-                                    ? 'Ketuk untuk lihat mutasi dompet'
-                                    : 'Amplop global lintas semua dompet',
-                                style: tt.bodySmall?.copyWith(
-                                  color: cs.onSurfaceVariant,
-                                ),
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
+                              child: Row(
                                 children: [
+                                  CategoryIconBadge(
+                                    iconKey: wb?.wallet.icon ?? 'wallet',
+                                    colorValue: wb?.wallet.color ?? colorValue,
+                                    size: 38,
+                                    iconSize: 18,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          wb?.wallet.name ?? 'Pos Global',
+                                          style: tt.titleSmall,
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          wb != null
+                                              ? 'Ketuk untuk lihat mutasi dompet'
+                                              : 'Amplop global lintas dompet',
+                                          style: tt.bodySmall?.copyWith(
+                                            color: muted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                   AmountText(
                                     amount: p.balance,
                                     style: tt.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w700,
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                   if (wb != null) ...[
                                     const SizedBox(width: 4),
-                                    const Icon(Icons.chevron_right_rounded),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 18,
+                                      color: muted,
+                                    ),
                                   ],
                                 ],
                               ),
-                              onTap: wb == null
-                                  ? null
-                                  : () => Navigator.of(context).push(
-                                      MaterialPageRoute(
-                                        builder: (_) => WalletDetailScreen(
-                                          walletId: wb.wallet.id,
-                                        ),
-                                      ),
-                                    ),
-                            );
-                          },
-                        ),
-                      ],
-                    ],
-                  ),
+                            ),
+                          );
+                        },
+                      ),
+                  ],
                 ),
-                const SizedBox(height: 18),
               ],
 
               // 3. Riwayat Transaksi Pos Ini
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Riwayat Transaksi Pos', style: tt.titleMedium),
-                  Text(
-                    '${txs.length} transaksi',
-                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                ],
+              NeobankSectionHeader(
+                title: 'Riwayat Transaksi Pos',
+                trailingLabel: '${txs.length} transaksi',
               ),
-              const SizedBox(height: 8),
               if (snapshot.connectionState == ConnectionState.waiting &&
                   txs.isEmpty)
                 const Padding(
@@ -678,37 +709,27 @@ class _PocketGroupDetailScreenState
                   child: Center(child: CircularProgressIndicator()),
                 )
               else if (txs.isEmpty)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Center(
-                      child: Text(
-                        'Belum ada transaksi yang memakai pos $title.',
-                        style: tt.bodyMedium?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
+                NeobankCard(
+                  padding: const EdgeInsets.all(20),
+                  child: Center(
+                    child: Text(
+                      'Belum ada transaksi yang memakai pos $title',
+                      style: tt.bodyMedium?.copyWith(color: muted),
                     ),
                   ),
                 )
               else
-                Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < txs.length; i++) ...[
-                        if (i > 0) const Divider(height: 1),
-                        TransactionTile(
-                          detail: txs[i],
-                          enableSwipe: false,
-                          onTap: () => showTransactionFormSheet(
-                            context,
-                            existing: txs[i],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+                NeobankGroupedCard(
+                  dividerIndent: 68,
+                  children: [
+                    for (final tx in txs)
+                      TransactionTile(
+                        detail: tx,
+                        enableSwipe: false,
+                        onTap: () =>
+                            showTransactionFormSheet(context, existing: tx),
+                      ),
+                  ],
                 ),
             ],
           );

@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class AppSettings {
   const AppSettings({
     this.periodStartDay = 1,
-    this.themeMode = ThemeMode.system,
+    this.themeMode = ThemeMode.dark,
     this.hapticsEnabled = true,
     this.quickSaveMode = false,
     this.hideBalances = false,
@@ -22,6 +22,7 @@ class AppSettings {
     this.onboardingCompleted = false,
     this.autoCheckUpdate = true,
     this.skippedUpdateTag,
+    this.v3TourSeen = false,
   });
 
   final int periodStartDay;
@@ -42,6 +43,7 @@ class AppSettings {
   final bool onboardingCompleted;
   final bool autoCheckUpdate;
   final String? skippedUpdateTag;
+  final bool v3TourSeen;
 
   AppSettings copyWith({
     int? periodStartDay,
@@ -65,6 +67,7 @@ class AppSettings {
     bool? autoCheckUpdate,
     String? skippedUpdateTag,
     bool clearSkippedUpdateTag = false,
+    bool? v3TourSeen,
   }) {
     return AppSettings(
       periodStartDay: periodStartDay ?? this.periodStartDay,
@@ -92,6 +95,7 @@ class AppSettings {
       skippedUpdateTag: clearSkippedUpdateTag
           ? null
           : (skippedUpdateTag ?? this.skippedUpdateTag),
+      v3TourSeen: v3TourSeen ?? this.v3TourSeen,
     );
   }
 }
@@ -119,11 +123,13 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   static const _kOnboardingCompleted = 'onboarding_completed';
   static const _kAutoCheckUpdate = 'auto_check_update';
   static const _kSkippedUpdateTag = 'skipped_update_tag';
+  static const _kV3TourSeen = 'v3_tour_seen';
 
   SharedPreferences? _prefs;
   late final Future<void> _loadFuture;
   bool _loaded = false;
   bool get isLoaded => _loaded;
+  Future<void> get loadedFuture => _loadFuture;
 
   Future<AppSettings> ensureLoaded() async {
     await _loadFuture;
@@ -135,11 +141,12 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
 
   Future<void> _load() async {
     final prefs = await _getPrefs();
-    final themeIndex = prefs.getInt(_kThemeMode) ?? 0;
-    final themeMode = switch (themeIndex) {
+    final savedTheme = prefs.getInt(_kThemeMode);
+    final themeMode = switch (savedTheme) {
+      0 => ThemeMode.system,
       1 => ThemeMode.light,
       2 => ThemeMode.dark,
-      _ => ThemeMode.system,
+      _ => ThemeMode.dark,
     };
     state = AppSettings(
       periodStartDay: (prefs.getInt(_kPeriodStartDay) ?? 1).clamp(1, 28),
@@ -160,6 +167,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       onboardingCompleted: prefs.getBool(_kOnboardingCompleted) ?? false,
       autoCheckUpdate: prefs.getBool(_kAutoCheckUpdate) ?? true,
       skippedUpdateTag: prefs.getString(_kSkippedUpdateTag),
+      v3TourSeen: prefs.getBool(_kV3TourSeen) ?? false,
     );
     _loaded = true;
   }
@@ -285,6 +293,12 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     } else {
       await prefs.setString(_kSkippedUpdateTag, tag);
     }
+  }
+
+  Future<void> setV3TourSeen(bool seen) async {
+    state = state.copyWith(v3TourSeen: seen);
+    final prefs = await _getPrefs();
+    await prefs.setBool(_kV3TourSeen, seen);
   }
 }
 

@@ -35,8 +35,10 @@ class TransactionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tx = detail.transaction;
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final muted = AppColors.textMuted(context);
+    final subtle = AppColors.textSubtle(context);
+    final accent = AppColors.accent(context);
     final time = DateTime.fromMillisecondsSinceEpoch(tx.occurredAt).toLocal();
 
     final isTransfer = tx.type == 'transfer';
@@ -53,30 +55,21 @@ class TransactionTile extends StatelessWidget {
               : (detail.category?.name ?? 'Transaksi'));
 
     final subtitleParts = <String>[];
-    if (!isTransfer && tx.quantity > 1) {
-      final unit = tx.unitPrice ?? (tx.amount ~/ tx.quantity);
-      subtitleParts.add('${tx.quantity}x @${CurrencyFormatter.format(unit)}');
-    }
     if (!isTransfer &&
         tx.merchantName != null &&
         tx.merchantName!.trim().isNotEmpty &&
         tx.merchantName!.trim().toLowerCase() != title.toLowerCase()) {
       subtitleParts.add(tx.merchantName!.trim());
     }
-    if (!isTransfer && detail.category != null && tx.itemName != null) {
-      subtitleParts.add(detail.category!.name);
-    }
     if (!isTransfer) {
       subtitleParts.add(fromLabel);
     }
-    if (isTransfer && tx.fee > 0) {
-      subtitleParts.add('Admin ${CurrencyFormatter.format(tx.fee)}');
-    }
-    if (tx.splitGroupId != null) {
-      subtitleParts.add('Pecahan');
-    }
-    if (tx.attachmentPath != null && tx.attachmentPath!.isNotEmpty) {
-      subtitleParts.add('📎 Bukti');
+    if (!isTransfer &&
+        detail.category != null &&
+        tx.itemName != null &&
+        tx.itemName!.trim().isNotEmpty &&
+        subtitleParts.length < 2) {
+      subtitleParts.add(detail.category!.name);
     }
     if (tx.note.isNotEmpty) {
       subtitleParts.add(tx.note);
@@ -87,25 +80,38 @@ class TransactionTile extends StatelessWidget {
           : AppDateUtils.formatTime(time),
     );
 
+    final hasQty = !isTransfer && tx.quantity > 1;
+    final hasSplit = tx.splitGroupId != null;
+    final hasAttachment =
+        tx.attachmentPath != null && tx.attachmentPath!.isNotEmpty;
+    final hasIndicators = hasQty || hasSplit || hasAttachment;
+    final unitPrice = hasQty ? (tx.unitPrice ?? (tx.amount ~/ tx.quantity)) : 0;
+
     final tileContent = Material(
-      color: isSelected
-          ? cs.primaryContainer.withValues(alpha: 0.45)
-          : Colors.transparent,
+      color: isSelected ? AppColors.accentSoft(context) : Colors.transparent,
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               if (selectionMode)
                 Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: Icon(
-                    isSelected
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    color: isSelected ? cs.primary : cs.onSurfaceVariant,
+                  padding: const EdgeInsets.only(right: 14),
+                  child: SizedBox(
+                    width: 42,
+                    height: 42,
+                    child: Center(
+                      child: Icon(
+                        isSelected
+                            ? Icons.check_circle_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        color: isSelected ? accent : muted,
+                        size: 24,
+                      ),
+                    ),
                   ),
                 )
               else
@@ -118,41 +124,88 @@ class TransactionTile extends StatelessWidget {
                     colorValue: isTransfer
                         ? AppColors.transfer(context).toARGB32()
                         : (detail.category?.color ?? 0xFF64748B),
+                    size: 42,
+                    iconSize: 20,
                   ),
                 ),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: tt.titleMedium,
+                      style: tt.titleSmall?.copyWith(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary(context),
+                      ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(
                       subtitleParts.join(' • '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                      style: tt.bodySmall?.copyWith(
+                        fontSize: 12.5,
+                        color: muted,
+                      ),
                     ),
+                    if (hasIndicators) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          if (hasQty)
+                            _MetaIndicatorPill(
+                              label:
+                                  '${tx.quantity}x @${CurrencyFormatter.formatCompact(unitPrice)}',
+                            ),
+                          if (hasSplit)
+                            const _MetaIndicatorPill(
+                              icon: Icons.call_split_rounded,
+                              label: 'Pecahan',
+                            ),
+                          if (hasAttachment)
+                            const _MetaIndicatorPill(
+                              icon: Icons.attach_file_rounded,
+                              label: 'Bukti',
+                            ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 12),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   AmountText(
                     amount: tx.amount,
                     type: tx.type,
                     signed: !isTransfer,
-                    style: tt.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+                    style: tt.titleSmall?.copyWith(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  if (onPinQuickItem != null && !isTransfer && !selectionMode)
+                  if (isTransfer && tx.fee > 0) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      'Admin ${CurrencyFormatter.formatCompact(tx.fee)}',
+                      style: tt.labelSmall?.copyWith(
+                        color: subtle,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ] else if (onPinQuickItem != null &&
+                      !isTransfer &&
+                      !selectionMode)
                     const SizedBox(height: 2),
                 ],
               ),
@@ -164,20 +217,23 @@ class TransactionTile extends StatelessWidget {
 
     if (!enableSwipe || selectionMode) return tileContent;
 
+    final transferColor = AppColors.transfer(context);
+    final expenseColor = AppColors.expense(context);
+
     return Dismissible(
       key: ValueKey('tx_dismiss_${tx.id}'),
       background: Container(
-        color: AppColors.transfer(context),
+        color: AppColors.transferContainer(context),
         alignment: Alignment.centerLeft,
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: const Row(
+        child: Row(
           children: [
-            Icon(Icons.copy_rounded, color: Colors.white),
-            SizedBox(width: 8),
+            Icon(Icons.copy_rounded, color: transferColor, size: 20),
+            const SizedBox(width: 8),
             Text(
               'Duplikat',
-              style: TextStyle(
-                color: Colors.white,
+              style: tt.labelLarge?.copyWith(
+                color: transferColor,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -185,21 +241,21 @@ class TransactionTile extends StatelessWidget {
         ),
       ),
       secondaryBackground: Container(
-        color: AppColors.expense(context),
+        color: AppColors.expenseContainer(context),
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: const Row(
+        child: Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
             Text(
               'Hapus',
-              style: TextStyle(
-                color: Colors.white,
+              style: tt.labelLarge?.copyWith(
+                color: expenseColor,
                 fontWeight: FontWeight.w600,
               ),
             ),
-            SizedBox(width: 8),
-            Icon(Icons.delete_outline_rounded, color: Colors.white),
+            const SizedBox(width: 8),
+            Icon(Icons.delete_outline_rounded, color: expenseColor, size: 20),
           ],
         ),
       ),
@@ -215,6 +271,44 @@ class TransactionTile extends StatelessWidget {
         return false;
       },
       child: tileContent,
+    );
+  }
+}
+
+class _MetaIndicatorPill extends StatelessWidget {
+  const _MetaIndicatorPill({required this.label, this.icon});
+
+  final String label;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = AppColors.textMuted(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceSubtle(context),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 11.5, color: muted),
+            const SizedBox(width: 3),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: muted,
+              height: 1.25,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

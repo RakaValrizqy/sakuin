@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/constants/app_colors.dart';
 import 'package:sakuin/core/constants/app_icons.dart';
 import 'package:sakuin/core/db/app_database.dart';
+import 'package:sakuin/core/widgets/category_icon.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 
 Future<int?> showCategoryFormSheet(
@@ -73,116 +75,178 @@ class _CategoryFormSheetState extends ConsumerState<CategoryFormSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final isEdit = widget.existing != null;
+    final previewName = _nameCtrl.text.trim().isEmpty
+        ? 'Nama Kategori'
+        : _nameCtrl.text.trim();
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              isEdit ? 'Edit Kategori' : 'Tambah Kategori',
-              style: tt.headlineSmall,
+            NeobankSheetHeader(
+              title: isEdit ? 'Edit Kategori' : 'Tambah Kategori',
+              subtitle: 'Pilih nama, warna, dan ikon kategori',
+              showDivider: true,
             ),
-            const SizedBox(height: 14),
-            if (!isEdit) ...[
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'expense', label: Text('Pengeluaran')),
-                  ButtonSegment(value: 'income', label: Text('Pemasukan')),
-                ],
-                selected: {_type},
-                onSelectionChanged: (s) => setState(() => _type = s.first),
-              ),
-              const SizedBox(height: 14),
-            ],
-            TextField(
-              controller: _nameCtrl,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Nama kategori',
-                hintText: 'Contoh: Kopi, Parkir, Freelance',
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text('Warna', style: tt.labelMedium),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final c in AppColors.pickerPalette)
-                  InkWell(
-                    onTap: () => setState(() => _color = c),
-                    borderRadius: BorderRadius.circular(24),
-                    child: Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: Color(c),
-                        shape: BoxShape.circle,
-                        border: _color == c
-                            ? Border.all(color: cs.onSurface, width: 3)
-                            : null,
-                      ),
-                      child: _color == c
-                          ? const Icon(
-                              Icons.check_rounded,
-                              color: Colors.white,
-                              size: 18,
-                            )
-                          : null,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  NeobankCard(
+                    color: AppColors.surfaceSubtle(context),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
                     ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Text('Ikon', style: tt.labelMedium),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final key in AppIcons.categoryIconKeys)
-                  InkWell(
-                    onTap: () => setState(() => _icon = key),
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: _icon == key
-                            ? Color(_color).withValues(alpha: 0.2)
-                            : cs.surfaceContainerHighest.withValues(alpha: 0.4),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: _icon == key
-                              ? Color(_color)
-                              : Colors.transparent,
-                          width: 2,
+                    radius: 16,
+                    child: Row(
+                      children: [
+                        CategoryIconBadge(iconKey: _icon, colorValue: _color),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            previewName,
+                            style: tt.titleSmall?.copyWith(
+                              color: _nameCtrl.text.trim().isEmpty
+                                  ? AppColors.textMuted(context)
+                                  : null,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
+                        NeobankStatusPill(
+                          label: _type == 'income'
+                              ? 'Pemasukan'
+                              : 'Pengeluaran',
+                          color: _type == 'income'
+                              ? AppColors.income(context)
+                              : AppColors.expense(context),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  if (!isEdit) ...[
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(
+                            value: 'expense',
+                            label: Text('Pengeluaran'),
+                          ),
+                          ButtonSegment(
+                            value: 'income',
+                            label: Text('Pemasukan'),
+                          ),
+                        ],
+                        selected: {_type},
+                        onSelectionChanged: (s) =>
+                            setState(() => _type = s.first),
                       ),
-                      child: Icon(
-                        AppIcons.fromKey(key),
-                        color: _icon == key
-                            ? Color(_color)
-                            : cs.onSurfaceVariant,
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+                  TextField(
+                    controller: _nameCtrl,
+                    textCapitalization: TextCapitalization.words,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Nama kategori',
+                      hintText: 'Contoh: Kopi, Parkir, Freelance',
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Text('Warna', style: tt.labelMedium),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      for (final c in AppColors.pickerPalette)
+                        InkWell(
+                          onTap: () => setState(() => _color = c),
+                          borderRadius: BorderRadius.circular(24),
+                          child: Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: Color(c),
+                              shape: BoxShape.circle,
+                              border: _color == c
+                                  ? Border.all(
+                                      color: AppColors.textPrimary(context),
+                                      width: 2.5,
+                                    )
+                                  : null,
+                            ),
+                            child: _color == c
+                                ? const Icon(
+                                    Icons.check_rounded,
+                                    color: Colors.white,
+                                    size: 18,
+                                  )
+                                : null,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  Text('Ikon', style: tt.labelMedium),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final key in AppIcons.categoryIconKeys)
+                        InkWell(
+                          onTap: () => setState(() => _icon = key),
+                          borderRadius: BorderRadius.circular(14),
+                          child: Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: _icon == key
+                                  ? Color(_color).withValues(alpha: 0.18)
+                                  : AppColors.surfaceSubtle(context),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: _icon == key
+                                    ? Color(_color)
+                                    : AppColors.border(context),
+                                width: _icon == key ? 1.5 : 1,
+                              ),
+                            ),
+                            child: Icon(
+                              AppIcons.fromKey(key),
+                              size: 21,
+                              color: _icon == key
+                                  ? Color(_color)
+                                  : AppColors.textMuted(context),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: _saving ? null : _save,
+                      child: Text(
+                        isEdit ? 'Simpan Perubahan' : 'Simpan Kategori',
                       ),
                     ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: _saving ? null : _save,
-                child: Text(isEdit ? 'Simpan Perubahan' : 'Simpan Kategori'),
+                ],
               ),
             ),
           ],

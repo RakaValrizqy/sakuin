@@ -9,6 +9,7 @@ import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/category_icon.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/core/widgets/nominal_shortcut_bar.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
@@ -82,7 +83,7 @@ class _TransferSheetState extends ConsumerState<TransferSheet> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Dompet asal & tujuan harus berbeda. Untuk pindah jatah amplop, gunakan menu "Pindah" di Pos Budget Global.',
+            'Dompet asal & tujuan harus berbeda. Untuk pindah jatah amplop, gunakan menu "Pindah Pos" di Pos Budget.',
           ),
         ),
       );
@@ -152,199 +153,253 @@ class _TransferSheetState extends ConsumerState<TransferSheet> {
 
     final parsedFee = AmountParser.parse(_feeCtrl.text) ?? 0;
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final muted = AppColors.textMuted(context);
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        padding: const EdgeInsets.only(bottom: 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.swap_horiz_rounded,
-                  color: AppColors.transfer(context),
-                ),
-                const SizedBox(width: 8),
-                Text('Transfer Antar Dompet', style: tt.headlineSmall),
-              ],
+            const NeobankSheetHeader(
+              title: 'Transfer Antar Dompet',
+              subtitle: 'Memindahkan lokasi uang antar dompet tanpa mengubah jatah Pos Budget',
+              showDivider: true,
             ),
-            const SizedBox(height: 6),
-            Text(
-              'Memindahkan lokasi uang antar dompet (mis. top-up GoPay dari Mandiri) tanpa mengubah jatah Pos Budget Global.',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            const SizedBox(height: 16),
-            if (wallets.length < 2) ...[
-              Card(
-                color: cs.errorContainer.withValues(alpha: 0.4),
-                child: const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text(
-                    'Minimal butuh 2 dompet aktif untuk melakukan transfer.',
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ] else ...[
-              Text('Dari Dompet', style: tt.labelMedium),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<int>(
-                key: ValueKey('tr_from_$_fromWalletId'),
-                initialValue: _fromWalletId,
-                items: [
-                  for (final wb in wallets)
-                    DropdownMenuItem(
-                      value: wb.wallet.id,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (wallets.length < 2) ...[
+                    NeobankCard(
+                      color: AppColors.expenseContainer(context),
+                      borderColor: AppColors.expense(context)
+                          .withValues(alpha: 0.30),
+                      padding: const EdgeInsets.all(16),
                       child: Row(
                         children: [
-                          CategoryIconBadge(
-                            iconKey: wb.wallet.icon,
-                            colorValue: wb.wallet.color,
-                            size: 28,
-                            iconSize: 16,
+                          Icon(
+                            Icons.info_outline_rounded,
+                            size: 20,
+                            color: AppColors.expense(context),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(child: Text(wb.wallet.name)),
-                          Text(
-                            CurrencyFormatter.format(wb.balance),
-                            style: tt.bodySmall,
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Text(
+                              'Minimal butuh 2 dompet aktif untuk melakukan transfer.',
+                            ),
                           ),
                         ],
                       ),
                     ),
-                ],
-                onChanged: (v) => setState(() => _fromWalletId = v),
-              ),
-              const SizedBox(height: 12),
-              Text('Ke Dompet', style: tt.labelMedium),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<int>(
-                key: ValueKey('tr_to_$_toWalletId'),
-                initialValue: _toWalletId,
-                items: [
-                  for (final wb in wallets)
-                    DropdownMenuItem(
-                      value: wb.wallet.id,
-                      child: Row(
-                        children: [
-                          CategoryIconBadge(
-                            iconKey: wb.wallet.icon,
-                            colorValue: wb.wallet.color,
-                            size: 28,
-                            iconSize: 16,
+                  ] else ...[
+                    Text(
+                      'Dari Dompet',
+                      style: tt.labelMedium?.copyWith(color: muted),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<int>(
+                      key: ValueKey('tr_from_$_fromWalletId'),
+                      initialValue: _fromWalletId,
+                      items: [
+                        for (final wb in wallets)
+                          DropdownMenuItem(
+                            value: wb.wallet.id,
+                            child: Row(
+                              children: [
+                                CategoryIconBadge(
+                                  iconKey: wb.wallet.icon,
+                                  colorValue: wb.wallet.color,
+                                  size: 28,
+                                  iconSize: 15,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    wb.wallet.name,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                Text(
+                                  CurrencyFormatter.format(wb.balance),
+                                  style: tt.bodySmall?.copyWith(
+                                    color: muted,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(child: Text(wb.wallet.name)),
-                          Text(
-                            CurrencyFormatter.format(wb.balance),
-                            style: tt.bodySmall,
+                      ],
+                      onChanged: (v) => setState(() => _fromWalletId = v),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Ke Dompet',
+                      style: tt.labelMedium?.copyWith(color: muted),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<int>(
+                      key: ValueKey('tr_to_$_toWalletId'),
+                      initialValue: _toWalletId,
+                      items: [
+                        for (final wb in wallets)
+                          DropdownMenuItem(
+                            value: wb.wallet.id,
+                            child: Row(
+                              children: [
+                                CategoryIconBadge(
+                                  iconKey: wb.wallet.icon,
+                                  colorValue: wb.wallet.color,
+                                  size: 28,
+                                  iconSize: 15,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    wb.wallet.name,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                Text(
+                                  CurrencyFormatter.format(wb.balance),
+                                  style: tt.bodySmall?.copyWith(
+                                    color: muted,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ],
+                      ],
+                      onChanged: (v) => setState(() => _toWalletId = v),
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: _amountCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [ThousandsSeparatorInputFormatter()],
+                      decoration: const InputDecoration(
+                        labelText: 'Nominal transfer',
+                        prefixText: 'Rp ',
+                        hintText: '500.000',
                       ),
                     ),
-                ],
-                onChanged: (v) => setState(() => _toWalletId = v),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _amountCtrl,
-                keyboardType: TextInputType.number,
-                inputFormatters: [ThousandsSeparatorInputFormatter()],
-                decoration: const InputDecoration(
-                  labelText: 'Nominal transfer',
-                  prefixText: 'Rp ',
-                  hintText: '500.000',
-                ),
-              ),
-              const SizedBox(height: 8),
-              NominalShortcutBar(
-                controller: _amountCtrl,
-                hapticsEnabled: haptics,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _feeCtrl,
-                keyboardType: TextInputType.number,
-                inputFormatters: [ThousandsSeparatorInputFormatter()],
-                onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(
-                  labelText: 'Biaya admin (opsional)',
-                  prefixText: 'Rp ',
-                  hintText: '2.500',
-                ),
-              ),
-              if (parsedFee > 0 && allPockets.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                DropdownButtonFormField<int?>(
-                  key: ValueKey('tr_fee_pocket_$_feePocketId'),
-                  initialValue: _feePocketId,
-                  decoration: const InputDecoration(
-                    labelText: 'Potong biaya admin dari Pos Budget (opsional)',
-                  ),
-                  items: [
-                    const DropdownMenuItem<int?>(
-                      value: null,
-                      child: Text('Saldo Bebas Global'),
+                    const SizedBox(height: 8),
+                    NominalShortcutBar(
+                      controller: _amountCtrl,
+                      hapticsEnabled: haptics,
                     ),
-                    for (final p in allPockets)
-                      DropdownMenuItem<int?>(
-                        value: p.pocket.id,
-                        child: Text(
-                          '${p.pocket.name} (${CurrencyFormatter.formatCompact(p.balance)})',
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _feeCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [ThousandsSeparatorInputFormatter()],
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Biaya admin (opsional)',
+                        prefixText: 'Rp ',
+                        hintText: '2.500',
+                      ),
+                    ),
+                    if (parsedFee > 0 && allPockets.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<int?>(
+                        key: ValueKey('tr_fee_pocket_$_feePocketId'),
+                        initialValue: _feePocketId,
+                        decoration: const InputDecoration(
+                          labelText:
+                              'Potong biaya admin dari Pos Budget (opsional)',
                         ),
+                        items: [
+                          const DropdownMenuItem<int?>(
+                            value: null,
+                            child: Text('Saldo Bebas Global'),
+                          ),
+                          for (final p in allPockets)
+                            DropdownMenuItem<int?>(
+                              value: p.pocket.id,
+                              child: Text(
+                                '${p.pocket.name} (${CurrencyFormatter.formatCompact(p.balance)})',
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) => setState(() => _feePocketId = v),
                       ),
+                    ],
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _noteCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Catatan (opsional)',
+                        hintText: 'Contoh: Top-up GoPay',
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    NeobankCard(
+                      color: AppColors.surfaceSubtle(context),
+                      radius: 14,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      onTap: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: _date,
+                          firstDate: DateTime(2000),
+                          lastDate: DateTime(2100),
+                        );
+                        if (picked != null) {
+                          setState(() {
+                            _date = DateTime(
+                              picked.year,
+                              picked.month,
+                              picked.day,
+                              _date.hour,
+                              _date.minute,
+                            );
+                          });
+                        }
+                      },
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.calendar_today_rounded,
+                            size: 18,
+                            color: muted,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text('Tanggal', style: tt.bodyMedium),
+                          ),
+                          Text(
+                            AppDateUtils.formatDayDate(_date),
+                            style: tt.titleSmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: _saving ? null : _save,
+                        icon: const Icon(Icons.check_rounded, size: 18),
+                        label: const Text('Simpan Transfer'),
+                      ),
+                    ),
                   ],
-                  onChanged: (v) => setState(() => _feePocketId = v),
-                ),
-              ],
-              const SizedBox(height: 12),
-              TextField(
-                controller: _noteCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Catatan (opsional)',
-                  hintText: 'Contoh: Top-up GoPay',
-                ),
+                ],
               ),
-              const SizedBox(height: 12),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.calendar_today_rounded),
-                title: const Text('Tanggal'),
-                trailing: Text(AppDateUtils.formatDayDate(_date)),
-                onTap: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: _date,
-                    firstDate: DateTime(2000),
-                    lastDate: DateTime(2100),
-                  );
-                  if (picked != null) {
-                    setState(() {
-                      _date = DateTime(
-                        picked.year,
-                        picked.month,
-                        picked.day,
-                        _date.hour,
-                        _date.minute,
-                      );
-                    });
-                  }
-                },
-              ),
-              const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: _saving ? null : _save,
-                  icon: const Icon(Icons.check_rounded),
-                  label: const Text('Simpan Transfer'),
-                ),
-              ),
-            ],
+            ),
           ],
         ),
       ),

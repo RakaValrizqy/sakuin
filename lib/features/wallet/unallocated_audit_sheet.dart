@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/constants/app_colors.dart';
-import 'package:sakuin/core/constants/app_icons.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/db/db_provider.dart';
 import 'package:sakuin/core/services/settings_service.dart';
@@ -9,6 +8,8 @@ import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
+import 'package:sakuin/core/widgets/category_icon.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/transaction/transaction_form_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
@@ -80,42 +81,76 @@ class _UnallocatedAuditSheetState extends ConsumerState<UnallocatedAuditSheet> {
 
     final picked = await showModalBottomSheet<PocketWithBalance>(
       context: context,
+      useSafeArea: true,
       builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Pindahkan ke Pos Budget',
-                style: Theme.of(ctx).textTheme.titleLarge,
+              NeobankSheetHeader(
+                title: 'Pindahkan ke Pos Budget',
+                subtitle:
+                    '${event.title} (${CurrencyFormatter.format(event.delta.abs())}) akan dipindahkan dari Saldo Bebas',
+                showDivider: true,
               ),
-              const SizedBox(height: 4),
-              Text(
-                '${event.title} (${CurrencyFormatter.format(event.delta.abs())}) akan dipindahkan dari Saldo Bebas ke pos yang kamu pilih:',
-                style: Theme.of(ctx).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 12),
-              for (final p in pockets)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: CircleAvatar(
-                    backgroundColor: Color(p.pocket.color)
-                        .withValues(alpha: 0.16),
-                    child: Icon(
-                      AppIcons.fromKey(p.pocket.icon),
-                      color: Color(p.pocket.color),
-                      size: 18,
-                    ),
-                  ),
-                  title: Text(p.pocket.name),
-                  subtitle: Text(
-                    'Saldo saat ini: ${CurrencyFormatter.format(p.balance)}',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.pop(ctx, p),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: NeobankGroupedCard(
+                  dividerIndent: 68,
+                  children: [
+                    for (final p in pockets)
+                      InkWell(
+                        onTap: () => Navigator.pop(ctx, p),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              CategoryIconBadge(
+                                iconKey: p.pocket.icon,
+                                colorValue: p.pocket.color,
+                                size: 38,
+                                iconSize: 18,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      p.pocket.name,
+                                      style: Theme.of(ctx).textTheme.titleSmall,
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Saldo saat ini ${CurrencyFormatter.format(p.balance)}',
+                                      style: Theme.of(ctx).textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: AppColors.textMuted(ctx),
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: AppColors.textMuted(ctx),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
+              ),
             ],
           ),
         ),
@@ -152,42 +187,76 @@ class _UnallocatedAuditSheetState extends ConsumerState<UnallocatedAuditSheet> {
     if (deficitAmount <= 0 || pockets.isEmpty) return;
     final picked = await showModalBottomSheet<PocketWithBalance>(
       context: context,
+      useSafeArea: true,
       builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Tutup Selisih ${CurrencyFormatter.format(deficitAmount)}',
-                style: Theme.of(ctx).textTheme.titleLarge,
+              NeobankSheetHeader(
+                title:
+                    'Tutup Selisih ${CurrencyFormatter.format(deficitAmount)}',
+                subtitle: 'Pilih pos yang dikurangi agar Saldo Bebas kembali Rp 0 (saldo total dompet tetap sama)',
+                showDivider: true,
               ),
-              const SizedBox(height: 4),
-              Text(
-                'Pilih pos yang ingin dikurangi ${CurrencyFormatter.format(deficitAmount)} agar Saldo Bebas kembali Rp 0 (saldo total dompet tetap sama):',
-                style: Theme.of(ctx).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 12),
-              for (final p in pockets)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: CircleAvatar(
-                    backgroundColor: Color(p.pocket.color)
-                        .withValues(alpha: 0.16),
-                    child: Icon(
-                      AppIcons.fromKey(p.pocket.icon),
-                      color: Color(p.pocket.color),
-                      size: 18,
-                    ),
-                  ),
-                  title: Text(p.pocket.name),
-                  subtitle: Text(
-                    '${CurrencyFormatter.format(p.balance)} → ${CurrencyFormatter.format(p.balance - deficitAmount)}',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.pop(ctx, p),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: NeobankGroupedCard(
+                  dividerIndent: 68,
+                  children: [
+                    for (final p in pockets)
+                      InkWell(
+                        onTap: () => Navigator.pop(ctx, p),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              CategoryIconBadge(
+                                iconKey: p.pocket.icon,
+                                colorValue: p.pocket.color,
+                                size: 38,
+                                iconSize: 18,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      p.pocket.name,
+                                      style: Theme.of(ctx).textTheme.titleSmall,
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${CurrencyFormatter.format(p.balance)} → ${CurrencyFormatter.format(p.balance - deficitAmount)}',
+                                      style: Theme.of(ctx).textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: AppColors.textMuted(ctx),
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: AppColors.textMuted(ctx),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
+              ),
             ],
           ),
         ),
@@ -246,60 +315,34 @@ class _UnallocatedAuditSheetState extends ConsumerState<UnallocatedAuditSheet> {
               .toList()
         : const <UnallocatedAuditEvent>[];
 
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final muted = AppColors.textMuted(context);
+    final border = AppColors.border(context);
+    final isNegative = unallocated < 0;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: 'Tutup',
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.of(context).pop(_changed),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Lacak Saldo Bebas', style: tt.titleLarge),
-                      Text(
-                        'Audit selisih alokasi ${widget.walletName}',
-                        style: tt.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+          NeobankSheetHeader(
+            title: 'Lacak Saldo Bebas',
+            subtitle: 'Audit selisih alokasi ${widget.walletName}',
+            onClose: () => Navigator.of(context).pop(_changed),
+            padding: const EdgeInsets.fromLTRB(20, 14, 16, 12),
+            showDivider: true,
           ),
 
           // Kartu Diagnosis Singkat
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color:
-                    (unallocated < 0
-                            ? AppColors.expense(context)
-                            : AppColors.income(context))
-                        .withValues(alpha: 0.11),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color:
-                      (unallocated < 0
-                              ? AppColors.expense(context)
-                              : AppColors.income(context))
-                          .withValues(alpha: 0.35),
-                ),
-              ),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: NeobankCard(
+              color: isNegative
+                  ? AppColors.expenseContainer(context)
+                  : AppColors.surfaceSubtle(context),
+              borderColor: isNegative
+                  ? AppColors.expense(context).withValues(alpha: 0.34)
+                  : border,
+              padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -307,46 +350,47 @@ class _UnallocatedAuditSheetState extends ConsumerState<UnallocatedAuditSheet> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'Saldo Saku: ${CurrencyFormatter.format(walletBalance)}',
-                        style: tt.labelMedium,
+                        'Saldo Aktif ${CurrencyFormatter.format(walletBalance)}',
+                        style: tt.labelMedium?.copyWith(
+                          color: muted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                       Text(
-                        'Total Pos: ${CurrencyFormatter.format(totalAllocated)}',
-                        style: tt.labelMedium,
+                        'Total Pos ${CurrencyFormatter.format(totalAllocated)}',
+                        style: tt.labelMedium?.copyWith(
+                          color: muted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Saldo Bebas Sekarang',
-                        style: tt.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                      Text('Saldo Bebas Sekarang', style: tt.titleSmall),
                       AmountText(
                         amount: unallocated,
-                        type: unallocated < 0
+                        type: isNegative
                             ? 'expense'
                             : (unallocated > 0 ? 'income' : null),
                         style: tt.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Text(
-                    unallocated < 0
+                    isNegative
                         ? (exactSuspects.isNotEmpty
-                              ? 'Ditemukan ${exactSuspects.length} transaksi tanpa Pos Budget yang nominalnya persis ${CurrencyFormatter.format(unallocated.abs())}! Ketuk "Pindah ke Pos" untuk memperbaikinya.'
-                              : 'Biasanya terjadi karena ada pengeluaran/transfer keluar dari ${widget.walletName} yang lupa dipilih Pos Budget-nya, atau alokasi pos melebihi saldo. Cek daftar di bawah atau tutup selisih dari pos.')
+                              ? 'Ditemukan ${exactSuspects.length} transaksi tanpa Pos Budget yang nominalnya persis ${CurrencyFormatter.format(unallocated.abs())}. Ketuk "Pindah ke Pos" untuk memperbaikinya.'
+                              : 'Biasanya terjadi karena ada pengeluaran atau transfer keluar dari ${widget.walletName} tanpa Pos Budget, atau alokasi pos melebihi saldo.')
                         : (unallocated == 0
-                              ? 'Mantap! Seluruh saldo ${widget.walletName} sudah pas 100% terbagi ke pos budget.'
-                              : 'Ada ${CurrencyFormatter.format(unallocated)} dana masuk/sisa di Saldo Bebas yang belum dialokasikan ke pos.'),
-                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                              ? 'Seluruh saldo ${widget.walletName} sudah pas 100% terbagi ke pos budget.'
+                              : 'Ada ${CurrencyFormatter.format(unallocated)} dana di Saldo Bebas yang belum dialokasikan ke pos.'),
+                    style: tt.bodySmall?.copyWith(color: muted),
                   ),
                 ],
               ),
@@ -355,7 +399,7 @@ class _UnallocatedAuditSheetState extends ConsumerState<UnallocatedAuditSheet> {
 
           // Filter Chips
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -368,7 +412,7 @@ class _UnallocatedAuditSheetState extends ConsumerState<UnallocatedAuditSheet> {
                   const SizedBox(width: 8),
                   ChoiceChip(
                     label: Text(
-                      'Transaksi Tanpa Pos (${_events.where((e) => e.transactionDetail != null).length})',
+                      'Tanpa Pos (${_events.where((e) => e.transactionDetail != null).length})',
                     ),
                     selected: _filter == 'unassigned_tx',
                     onSelected: (_) =>
@@ -392,44 +436,54 @@ class _UnallocatedAuditSheetState extends ConsumerState<UnallocatedAuditSheet> {
                 : filtered.isEmpty
                 ? Center(
                     child: Text(
-                      'Tidak ada mutasi Saldo Bebas untuk filter ini.',
-                      style: tt.bodyMedium?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
+                      'Tidak ada mutasi Saldo Bebas untuk filter ini',
+                      style: tt.bodyMedium?.copyWith(color: muted),
                     ),
                   )
                 : ListView.separated(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
                     itemCount: filtered.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (_, idx) {
                       final e = filtered[idx];
                       final isExactSuspect =
-                          unallocated < 0 &&
+                          isNegative &&
                           e.transactionDetail != null &&
                           e.delta == unallocated;
                       final isNegativeUnassigned =
-                          unallocated < 0 &&
+                          isNegative &&
                           e.transactionDetail != null &&
                           e.delta < 0;
                       final dt = e.timestamp > 0
                           ? DateTime.fromMillisecondsSinceEpoch(e.timestamp)
                                 .toLocal()
                           : null;
+                      final deltaColor = e.delta < 0
+                          ? AppColors.expense(context)
+                          : AppColors.income(context);
 
-                      return Card(
+                      return NeobankCard(
                         color: isExactSuspect
-                            ? AppColors.expense(context).withValues(alpha: 0.12)
+                            ? AppColors.expenseContainer(context)
                             : null,
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Icon(
+                        borderColor: isExactSuspect
+                            ? AppColors.expense(context).withValues(alpha: 0.34)
+                            : null,
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: deltaColor.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Icon(
                                     e.transactionDetail != null
                                         ? Icons.receipt_long_outlined
                                         : (e.kind == 'allocation'
@@ -441,154 +495,136 @@ class _UnallocatedAuditSheetState extends ConsumerState<UnallocatedAuditSheet> {
                                                                 .card_travel_rounded
                                                           : Icons
                                                                 .handshake_outlined))),
-                                    size: 20,
-                                    color: e.delta < 0
-                                        ? AppColors.expense(context)
-                                        : AppColors.income(context),
+                                    size: 18,
+                                    color: deltaColor,
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Flexible(
-                                              child: Text(
-                                                e.title,
-                                                style: tt.titleSmall?.copyWith(
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              e.title,
+                                              style: tt.titleSmall,
+                                              overflow: TextOverflow.ellipsis,
                                             ),
-                                            if (isExactSuspect) ...[
-                                              const SizedBox(width: 6),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 2,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: AppColors.expense(
-                                                    context,
-                                                  ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(6),
-                                                ),
-                                                child: Text(
-                                                  'Cocok selisih!',
-                                                  style: tt.labelSmall
-                                                      ?.copyWith(
-                                                        color: Colors.white,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                      ),
-                                                ),
-                                              ),
-                                            ],
+                                          ),
+                                          if (isExactSuspect) ...[
+                                            const SizedBox(width: 6),
+                                            NeobankStatusPill(
+                                              label: 'Cocok selisih',
+                                              color: AppColors.expense(context),
+                                            ),
                                           ],
-                                        ),
+                                        ],
+                                      ),
+                                      if (e.subtitle.isNotEmpty) ...[
                                         const SizedBox(height: 2),
                                         Text(
                                           e.subtitle,
                                           style: tt.bodySmall?.copyWith(
-                                            color: cs.onSurfaceVariant,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          '${dt != null ? '${AppDateUtils.formatShortDate(dt)} ${AppDateUtils.formatTime(dt)} • ' : ''}Saldo Bebas jadi ${CurrencyFormatter.format(e.runningBalanceAfter)}',
-                                          style: tt.labelSmall?.copyWith(
-                                            color: e.runningBalanceAfter < 0
-                                                ? AppColors.expense(context)
-                                                : cs.onSurfaceVariant,
+                                            color: muted,
                                           ),
                                         ),
                                       ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    '${e.delta >= 0 ? '+' : '-'}${CurrencyFormatter.format(e.delta.abs())}',
-                                    style: tt.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      color: e.delta < 0
-                                          ? AppColors.expense(context)
-                                          : AppColors.income(context),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              if (e.transactionDetail != null) ...[
-                                const SizedBox(height: 8),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.end,
-                                  children: [
-                                    TextButton.icon(
-                                      onPressed: () async {
-                                        final ok =
-                                            await showTransactionFormSheet(
-                                              context,
-                                              existing: e.transactionDetail,
-                                            );
-                                        if (ok == true) {
-                                          _changed = true;
-                                          await _load();
-                                        }
-                                      },
-                                      icon: const Icon(
-                                        Icons.edit_outlined,
-                                        size: 16,
-                                      ),
-                                      label: const Text('Edit'),
-                                    ),
-                                    if (pockets.isNotEmpty) ...[
-                                      const SizedBox(width: 6),
-                                      FilledButton.tonalIcon(
-                                        onPressed: () =>
-                                            _moveTxToPocket(e, pockets),
-                                        icon: const Icon(
-                                          Icons.drive_file_move_outlined,
-                                          size: 16,
-                                        ),
-                                        label: Text(
-                                          isNegativeUnassigned
-                                              ? 'Pindah ke Pos'
-                                              : 'Pilih Pos',
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '${dt != null ? '${AppDateUtils.formatShortDate(dt)} ${AppDateUtils.formatTime(dt)} · ' : ''}Saldo Bebas jadi ${CurrencyFormatter.format(e.runningBalanceAfter)}',
+                                        style: tt.labelSmall?.copyWith(
+                                          color: e.runningBalanceAfter < 0
+                                              ? AppColors.expense(context)
+                                              : muted,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
                                         ),
                                       ),
                                     ],
-                                  ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '${e.delta >= 0 ? '+' : '-'}${CurrencyFormatter.format(e.delta.abs())}',
+                                  style: tt.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: deltaColor,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
                                 ),
                               ],
+                            ),
+                            if (e.transactionDetail != null) ...[
+                              const SizedBox(height: 10),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  TextButton.icon(
+                                    onPressed: () async {
+                                      final ok = await showTransactionFormSheet(
+                                        context,
+                                        existing: e.transactionDetail,
+                                      );
+                                      if (ok == true) {
+                                        _changed = true;
+                                        await _load();
+                                      }
+                                    },
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Edit'),
+                                  ),
+                                  if (pockets.isNotEmpty) ...[
+                                    const SizedBox(width: 8),
+                                    FilledButton.tonalIcon(
+                                      onPressed: () =>
+                                          _moveTxToPocket(e, pockets),
+                                      icon: const Icon(
+                                        Icons.drive_file_move_outlined,
+                                        size: 16,
+                                      ),
+                                      label: Text(
+                                        isNegativeUnassigned
+                                            ? 'Pindah ke Pos'
+                                            : 'Pilih Pos',
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
                             ],
-                          ),
+                          ],
                         ),
                       );
                     },
                   ),
           ),
 
-          if (unallocated < 0 && pockets.isNotEmpty)
+          if (isNegative && pockets.isNotEmpty)
             SafeArea(
               top: false,
               child: Container(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                 decoration: BoxDecoration(
-                  color: cs.surface,
-                  border: Border(top: BorderSide(color: cs.outlineVariant)),
+                  color: AppColors.surface(context),
+                  border: Border(top: BorderSide(color: border)),
                 ),
                 child: SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
                     onPressed: () =>
                         _closeDeficitFromPocket(unallocated.abs(), pockets),
-                    icon: const Icon(Icons.auto_fix_high_rounded),
+                    icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
                     label: Text(
-                      'Tutup Selisih ${CurrencyFormatter.format(unallocated.abs())} dari Pos...',
+                      'Tutup Selisih ${CurrencyFormatter.format(unallocated.abs())} dari Pos',
                     ),
                   ),
                 ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:sakuin/core/constants/app_colors.dart';
 
 class EmptyState extends StatelessWidget {
   const EmptyState({
@@ -18,40 +19,56 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                color: cs.primaryContainer.withValues(alpha: 0.55),
-                shape: BoxShape.circle,
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 40),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceSubtle(context),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: AppColors.border(context),
+                    width: 1,
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, size: 28, color: AppColors.accent(context)),
               ),
-              child: Icon(icon, size: 36, color: cs.primary),
-            ),
-            const SizedBox(height: 16),
-            Text(title, style: tt.titleLarge, textAlign: TextAlign.center),
-            const SizedBox(height: 8),
-            Text(
-              subtitle,
-              style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-              textAlign: TextAlign.center,
-            ),
-            if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: onAction,
-                icon: const Icon(Icons.add_rounded),
-                label: Text(actionLabel!),
+              Text(
+                title,
+                style: tt.titleMedium?.copyWith(
+                  color: AppColors.textPrimary(context),
+                ),
+                textAlign: TextAlign.center,
               ),
+              const SizedBox(height: 8),
+              Text(
+                subtitle,
+                style: tt.bodyMedium?.copyWith(
+                  color: AppColors.textMuted(context),
+                  height: 1.5,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              if (actionLabel != null && onAction != null) ...[
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: onAction,
+                  icon: const Icon(Icons.add_rounded, size: 20),
+                  label: Text(actionLabel!),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

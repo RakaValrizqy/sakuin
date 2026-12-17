@@ -9,6 +9,7 @@ import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/category_icon.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
 
 class PocketPreset {
@@ -135,7 +136,7 @@ class _PocketFormSheetState extends ConsumerState<_PocketFormSheet> {
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final muted = AppColors.textMuted(context);
     final isEdit = widget.existing != null;
     final maxRecommended =
         widget.unallocatedBalance + (widget.existing?.balance ?? 0);
@@ -143,203 +144,216 @@ class _PocketFormSheetState extends ConsumerState<_PocketFormSheet> {
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        padding: const EdgeInsets.only(bottom: 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              isEdit ? 'Edit Pos Budget Global' : 'Buat Pos Budget Global',
-              style: tt.headlineSmall,
+            NeobankSheetHeader(
+              title: isEdit ? 'Edit Pos Budget' : 'Buat Pos Budget',
+              subtitle: 'Amplop budget lintas dompet — bisa dipakai bayar dari dompet mana saja',
+              showDivider: true,
             ),
-            const SizedBox(height: 6),
-            Text(
-              'Alokasikan sebagian Total Saldo Aktif ke amplop ini — bisa dipakai bayar dari dompet mana saja.',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            const SizedBox(height: 12),
-            if (!isEdit) ...[
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final p in pocketPresets)
-                    ActionChip(
-                      avatar: Icon(
-                        AppIcons.fromKey(p.icon),
-                        size: 16,
-                        color: Color(p.color),
-                      ),
-                      label: Text(p.name),
-                      onPressed: () {
-                        AppHaptics.selection(
-                          ref.read(settingsProvider).hapticsEnabled,
-                        );
-                        setState(() {
-                          _nameCtrl.text = p.name;
-                          _icon = p.icon;
-                          _color = p.color;
-                        });
-                      },
+                  if (!isEdit) ...[
+                    Text(
+                      'Pintasan cepat',
+                      style: tt.labelMedium?.copyWith(color: muted),
                     ),
-                ],
-              ),
-              const SizedBox(height: 14),
-            ],
-            TextField(
-              controller: _nameCtrl,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Nama pos budget',
-                hintText: 'Contoh: Uang Harian, Tabungan, Dana Darurat',
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _allocCtrl,
-              keyboardType: TextInputType.number,
-              inputFormatters: [ThousandsSeparatorInputFormatter()],
-              decoration: InputDecoration(
-                labelText: isEdit
-                    ? 'Saldo alokasi saat ini'
-                    : 'Alokasi saldo awal (opsional)',
-                prefixText: 'Rp ',
-                hintText: '200.000',
-                helperText:
-                    'Saldo bebas tersedia di saku: ${CurrencyFormatter.format(widget.unallocatedBalance)}',
-              ),
-            ),
-            if (maxRecommended > 0) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                children: [
-                  ActionChip(
-                    label: Text(
-                      'Pakai semua (${CurrencyFormatter.formatCompact(maxRecommended)})',
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final p in pocketPresets)
+                          ActionChip(
+                            avatar: Icon(
+                              AppIcons.fromKey(p.icon),
+                              size: 16,
+                              color: Color(p.color),
+                            ),
+                            label: Text(p.name),
+                            onPressed: () {
+                              AppHaptics.selection(
+                                ref.read(settingsProvider).hapticsEnabled,
+                              );
+                              setState(() {
+                                _nameCtrl.text = p.name;
+                                _icon = p.icon;
+                                _color = p.color;
+                              });
+                            },
+                          ),
+                      ],
                     ),
-                    onPressed: () {
-                      _allocCtrl.text = CurrencyFormatter.format(
-                        maxRecommended,
-                        withSymbol: false,
-                      );
-                    },
-                  ),
-                  if (maxRecommended >= 2)
-                    ActionChip(
-                      label: Text(
-                        '50% (${CurrencyFormatter.formatCompact(maxRecommended ~/ 2)})',
-                      ),
-                      onPressed: () {
-                        _allocCtrl.text = CurrencyFormatter.format(
-                          maxRecommended ~/ 2,
-                          withSymbol: false,
-                        );
-                      },
-                    ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 12),
-            TextField(
-              controller: _targetCtrl,
-              keyboardType: TextInputType.number,
-              inputFormatters: [ThousandsSeparatorInputFormatter()],
-              decoration: const InputDecoration(
-                labelText: 'Target pos (opsional)',
-                prefixText: 'Rp ',
-                hintText: '5.000.000',
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text('Warna', style: tt.labelMedium),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final c in AppColors.pickerPalette)
-                  InkWell(
-                    onTap: () => setState(() => _color = c),
-                    borderRadius: BorderRadius.circular(24),
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: Color(c),
-                        shape: BoxShape.circle,
-                        border: _color == c
-                            ? Border.all(color: cs.onSurface, width: 3)
-                            : null,
-                      ),
-                      child: _color == c
-                          ? const Icon(
-                              Icons.check_rounded,
-                              color: Colors.white,
-                              size: 18,
-                            )
-                          : null,
+                    const SizedBox(height: 16),
+                  ],
+                  TextField(
+                    controller: _nameCtrl,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Nama pos budget',
+                      hintText: 'Contoh: Uang Harian, Tabungan, Dana Darurat',
                     ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Text('Ikon', style: tt.labelMedium),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final key in const [
-                  'savings',
-                  'food',
-                  'safe',
-                  'bills',
-                  'shopping',
-                  'transport',
-                  'travel',
-                  'investment',
-                  'home',
-                  'health',
-                  'education',
-                  'gift',
-                  'entertainment',
-                  'wallet',
-                ])
-                  InkWell(
-                    onTap: () => setState(() => _icon = key),
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        color: _icon == key
-                            ? Color(_color).withValues(alpha: 0.2)
-                            : cs.surfaceContainerHighest.withValues(alpha: 0.4),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: _icon == key
-                              ? Color(_color)
-                              : Colors.transparent,
-                          width: 2,
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _allocCtrl,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [ThousandsSeparatorInputFormatter()],
+                    decoration: InputDecoration(
+                      labelText: isEdit
+                          ? 'Saldo alokasi saat ini'
+                          : 'Alokasi saldo awal (opsional)',
+                      prefixText: 'Rp ',
+                      hintText: '200.000',
+                      helperText:
+                          'Saldo bebas tersedia: ${CurrencyFormatter.format(widget.unallocatedBalance)}',
+                    ),
+                  ),
+                  if (maxRecommended > 0) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        ActionChip(
+                          label: Text(
+                            'Pakai semua (${CurrencyFormatter.formatCompact(maxRecommended)})',
+                          ),
+                          onPressed: () {
+                            _allocCtrl.text = CurrencyFormatter.format(
+                              maxRecommended,
+                              withSymbol: false,
+                            );
+                          },
                         ),
-                      ),
-                      child: Icon(
-                        AppIcons.fromKey(key),
-                        color: _icon == key
-                            ? Color(_color)
-                            : cs.onSurfaceVariant,
+                        if (maxRecommended >= 2)
+                          ActionChip(
+                            label: Text(
+                              '50% (${CurrencyFormatter.formatCompact(maxRecommended ~/ 2)})',
+                            ),
+                            onPressed: () {
+                              _allocCtrl.text = CurrencyFormatter.format(
+                                maxRecommended ~/ 2,
+                                withSymbol: false,
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _targetCtrl,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [ThousandsSeparatorInputFormatter()],
+                    decoration: const InputDecoration(
+                      labelText: 'Target pos (opsional)',
+                      prefixText: 'Rp ',
+                      hintText: '5.000.000',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text('Warna', style: tt.labelMedium?.copyWith(color: muted)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      for (final c in AppColors.pickerPalette)
+                        InkWell(
+                          onTap: () => setState(() => _color = c),
+                          borderRadius: BorderRadius.circular(24),
+                          child: Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: Color(c),
+                              shape: BoxShape.circle,
+                              border: _color == c
+                                  ? Border.all(
+                                      color: AppColors.textPrimary(context),
+                                      width: 2.5,
+                                    )
+                                  : null,
+                            ),
+                            child: _color == c
+                                ? const Icon(
+                                    Icons.check_rounded,
+                                    color: Colors.white,
+                                    size: 18,
+                                  )
+                                : null,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Text('Ikon', style: tt.labelMedium?.copyWith(color: muted)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final key in const [
+                        'savings',
+                        'food',
+                        'safe',
+                        'bills',
+                        'shopping',
+                        'transport',
+                        'travel',
+                        'investment',
+                        'home',
+                        'health',
+                        'education',
+                        'gift',
+                        'entertainment',
+                        'wallet',
+                      ])
+                        InkWell(
+                          onTap: () => setState(() => _icon = key),
+                          borderRadius: BorderRadius.circular(14),
+                          child: Container(
+                            width: 46,
+                            height: 46,
+                            decoration: BoxDecoration(
+                              color: _icon == key
+                                  ? Color(_color).withValues(alpha: 0.18)
+                                  : AppColors.surfaceSubtle(context),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: _icon == key
+                                    ? Color(_color)
+                                    : AppColors.border(context),
+                                width: _icon == key ? 1.5 : 1,
+                              ),
+                            ),
+                            child: Icon(
+                              AppIcons.fromKey(key),
+                              size: 20,
+                              color: _icon == key ? Color(_color) : muted,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: _saving ? null : _save,
+                      child: Text(
+                        isEdit ? 'Simpan Perubahan' : 'Buat Pos Budget',
                       ),
                     ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: _saving ? null : _save,
-                child: Text(isEdit ? 'Simpan Perubahan' : 'Buat Pos Budget'),
+                ],
               ),
             ),
           ],
@@ -349,7 +363,7 @@ class _PocketFormSheetState extends ConsumerState<_PocketFormSheet> {
   }
 }
 
-/// Layar interaktif untuk mengatur alokasi SEMUA pos budget di dalam 1 saku sekaligus
+/// Layar interaktif untuk mengatur alokasi SEMUA pos budget sekaligus
 /// dengan slider live, numpad bertitik ribuan, tombol cepat (+50rb/+100rb/Isi Sisa/0),
 /// dan bar proporsi real-time.
 Future<bool?> showBulkAllocateSheet(
@@ -459,7 +473,7 @@ class _BulkAllocateSheetState extends ConsumerState<_BulkAllocateSheet> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Alokasi Melebihi Saldo Saku'),
+          title: const Text('Alokasi Melebihi Saldo'),
           content: Text(
             'Total alokasi (${CurrencyFormatter.format(_totalAllocated)}) melebihi saldo ${widget.walletName} (${CurrencyFormatter.format(widget.totalWalletBalance)}). Tetap simpan?',
           ),
@@ -491,44 +505,44 @@ class _BulkAllocateSheetState extends ConsumerState<_BulkAllocateSheet> {
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final muted = AppColors.textMuted(context);
+    final accent = AppColors.accent(context);
+    final border = AppColors.border(context);
     final haptics = ref.watch(settingsProvider.select((s) => s.hapticsEnabled));
     final rem = _remaining;
     final remColor = rem < 0
         ? AppColors.expense(context)
-        : (rem == 0 ? AppColors.income(context) : cs.primary);
+        : (rem == 0 ? AppColors.income(context) : accent);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Column(
         children: [
-          // Header
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: Row(
+          NeobankSheetHeader(
+            title: 'Atur Alokasi Budget',
+            subtitle: widget.walletName,
+            padding: const EdgeInsets.fromLTRB(20, 14, 16, 12),
+            showDivider: true,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
-                  tooltip: 'Tutup',
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Atur Alokasi Budget', style: tt.titleLarge),
-                      Text(
-                        'Saku ${widget.walletName}',
-                        style: tt.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
                 TextButton(
                   onPressed: _splitEqually,
                   child: const Text('Bagi rata'),
+                ),
+                const SizedBox(width: 4),
+                Material(
+                  color: AppColors.surfaceSubtle(context),
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => Navigator.of(context).pop(),
+                    child: SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: Icon(Icons.close_rounded, size: 18, color: muted),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -536,91 +550,91 @@ class _BulkAllocateSheetState extends ConsumerState<_BulkAllocateSheet> {
 
           // Ringkasan Saldo + Live Stacked Bar
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: Card(
-              color: cs.surfaceContainerHighest.withValues(alpha: 0.4),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Total Saldo Saku',
-                              style: tt.labelSmall?.copyWith(
-                                color: cs.onSurfaceVariant,
-                              ),
-                            ),
-                            Text(
-                              CurrencyFormatter.format(
-                                widget.totalWalletBalance,
-                              ),
-                              style: tt.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              rem < 0
-                                  ? 'Melebihi saldo'
-                                  : (rem == 0
-                                        ? 'Semua teralokasi'
-                                        : 'Saldo Bebas (Sisa)'),
-                              style: tt.labelSmall?.copyWith(color: remColor),
-                            ),
-                            Text(
-                              rem == 0
-                                  ? 'Rp 0 (100%)'
-                                  : CurrencyFormatter.format(rem.abs()),
-                              style: tt.titleMedium?.copyWith(
-                                color: remColor,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    if (widget.totalWalletBalance > 0) ...[
-                      const SizedBox(height: 10),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: SizedBox(
-                          height: 10,
-                          child: Row(
-                            children: [
-                              for (final p in widget.pockets)
-                                if ((_amounts[p.pocket.id] ?? 0) > 0)
-                                  Expanded(
-                                    flex: _amounts[p.pocket.id]!,
-                                    child: Container(
-                                      color: Color(p.pocket.color),
-                                    ),
-                                  ),
-                              if (rem > 0)
-                                Expanded(
-                                  flex: rem,
-                                  child: Container(
-                                    color: cs.outlineVariant.withValues(
-                                      alpha: 0.45,
-                                    ),
-                                  ),
-                                ),
-                            ],
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: NeobankCard(
+              color: AppColors.surfaceSubtle(context),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Total Saldo',
+                            style: tt.labelSmall?.copyWith(color: muted),
                           ),
-                        ),
+                          const SizedBox(height: 2),
+                          Text(
+                            CurrencyFormatter.format(widget.totalWalletBalance),
+                            style: tt.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            rem < 0
+                                ? 'Melebihi saldo'
+                                : (rem == 0
+                                      ? 'Semua teralokasi'
+                                      : 'Saldo Bebas (Sisa)'),
+                            style: tt.labelSmall?.copyWith(color: remColor),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            rem == 0
+                                ? 'Rp 0 (100%)'
+                                : CurrencyFormatter.format(rem.abs()),
+                            style: tt.titleMedium?.copyWith(
+                              color: remColor,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ],
+                  ),
+                  if (widget.totalWalletBalance > 0) ...[
+                    const SizedBox(height: 12),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: SizedBox(
+                        height: 6,
+                        child: Row(
+                          children: [
+                            for (final p in widget.pockets)
+                              if ((_amounts[p.pocket.id] ?? 0) > 0)
+                                Expanded(
+                                  flex: _amounts[p.pocket.id]!,
+                                  child: Container(
+                                    color: Color(p.pocket.color),
+                                  ),
+                                ),
+                            if (rem > 0)
+                              Expanded(
+                                flex: rem,
+                                child: Container(
+                                  color: AppColors.surface(context),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
-                ),
+                ],
               ),
             ),
           ),
@@ -630,7 +644,7 @@ class _BulkAllocateSheetState extends ConsumerState<_BulkAllocateSheet> {
             child: ListView.separated(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
               itemCount: widget.pockets.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              separatorBuilder: (_, _) => const SizedBox(height: 12),
               itemBuilder: (_, idx) {
                 final pb = widget.pockets[idx];
                 final id = pb.pocket.id;
@@ -644,129 +658,110 @@ class _BulkAllocateSheetState extends ConsumerState<_BulkAllocateSheet> {
                 final pct = widget.totalWalletBalance > 0
                     ? ((current / widget.totalWalletBalance) * 100).round()
                     : 0;
+                final pocketColor = Color(pb.pocket.color);
 
-                return Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            CategoryIconBadge(
-                              iconKey: pb.pocket.icon,
-                              colorValue: pb.pocket.color,
-                              size: 36,
-                              iconSize: 18,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                pb.pocket.name,
-                                style: tt.titleMedium,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Color(pb.pocket.color)
-                                    .withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                '$pct%',
-                                style: tt.labelMedium?.copyWith(
-                                  color: Color(pb.pocket.color),
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ],
+                return NeobankCard(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          CategoryIconBadge(
+                            iconKey: pb.pocket.icon,
+                            colorValue: pb.pocket.color,
+                            size: 38,
+                            iconSize: 18,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(pb.pocket.name, style: tt.titleSmall),
+                          ),
+                          NeobankStatusPill(label: '$pct%', color: pocketColor),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _controllers[id],
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [ThousandsSeparatorInputFormatter()],
+                        onChanged: (txt) {
+                          final parsed = AmountParser.parse(txt) ?? 0;
+                          setState(() => _amounts[id] = parsed);
+                        },
+                        decoration: const InputDecoration(
+                          prefixText: 'Rp ',
+                          hintText: '0',
+                          isDense: true,
                         ),
+                      ),
+                      if (maxForSlider > 0) ...[
+                        SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            activeTrackColor: pocketColor,
+                            thumbColor: pocketColor,
+                            inactiveTrackColor: AppColors.surfaceSubtle(
+                              context,
+                            ),
+                            trackHeight: 4,
+                          ),
+                          child: Slider(
+                            value: current.clamp(0, maxForSlider).toDouble(),
+                            min: 0,
+                            max: maxForSlider.toDouble(),
+                            onChanged: (val) {
+                              // Bulatkan rapi ke kelipatan Rp 5.000 (atau 1.000 jika kecil)
+                              final step = maxForSlider >= 100000 ? 5000 : 1000;
+                              final snapped = (val / step).round() * step;
+                              _setAmount(id, snapped.clamp(0, maxForSlider));
+                            },
+                          ),
+                        ),
+                      ] else
                         const SizedBox(height: 10),
-                        TextField(
-                          controller: _controllers[id],
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [ThousandsSeparatorInputFormatter()],
-                          onChanged: (txt) {
-                            final parsed = AmountParser.parse(txt) ?? 0;
-                            setState(() => _amounts[id] = parsed);
-                          },
-                          decoration: const InputDecoration(
-                            prefixText: 'Rp ',
-                            hintText: '0',
-                            isDense: true,
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          ActionChip(
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('+50 rb'),
+                            onPressed: () {
+                              AppHaptics.selection(haptics);
+                              _setAmount(id, current + 50000);
+                            },
                           ),
-                        ),
-                        if (maxForSlider > 0) ...[
-                          SliderTheme(
-                            data: SliderTheme.of(context).copyWith(
-                              activeTrackColor: Color(pb.pocket.color),
-                              thumbColor: Color(pb.pocket.color),
-                            ),
-                            child: Slider(
-                              value: current.clamp(0, maxForSlider).toDouble(),
-                              min: 0,
-                              max: maxForSlider.toDouble(),
-                              onChanged: (val) {
-                                // Bulatkan rapi ke kelipatan Rp 5.000 (atau 1.000 jika kecil)
-                                final step = maxForSlider >= 100000
-                                    ? 5000
-                                    : 1000;
-                                final snapped = (val / step).round() * step;
-                                _setAmount(id, snapped.clamp(0, maxForSlider));
-                              },
-                            ),
+                          ActionChip(
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('+100 rb'),
+                            onPressed: () {
+                              AppHaptics.selection(haptics);
+                              _setAmount(id, current + 100000);
+                            },
                           ),
-                        ] else
-                          const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
+                          if (rem > 0)
                             ActionChip(
                               visualDensity: VisualDensity.compact,
-                              label: const Text('+50 rb'),
+                              label: Text(
+                                'Isi sisa (${CurrencyFormatter.formatCompact(rem)})',
+                              ),
                               onPressed: () {
                                 AppHaptics.selection(haptics);
-                                _setAmount(id, current + 50000);
+                                _setAmount(id, current + rem);
                               },
                             ),
+                          if (current > 0)
                             ActionChip(
                               visualDensity: VisualDensity.compact,
-                              label: const Text('+100 rb'),
+                              label: const Text('0'),
                               onPressed: () {
                                 AppHaptics.selection(haptics);
-                                _setAmount(id, current + 100000);
+                                _setAmount(id, 0);
                               },
                             ),
-                            if (rem > 0)
-                              ActionChip(
-                                visualDensity: VisualDensity.compact,
-                                label: Text(
-                                  'Isi sisa (${CurrencyFormatter.formatCompact(rem)})',
-                                ),
-                                onPressed: () {
-                                  AppHaptics.selection(haptics);
-                                  _setAmount(id, current + rem);
-                                },
-                              ),
-                            if (current > 0)
-                              ActionChip(
-                                visualDensity: VisualDensity.compact,
-                                label: const Text('0'),
-                                onPressed: () {
-                                  AppHaptics.selection(haptics);
-                                  _setAmount(id, 0);
-                                },
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
+                    ],
                   ),
                 );
               },
@@ -777,20 +772,16 @@ class _BulkAllocateSheetState extends ConsumerState<_BulkAllocateSheet> {
           SafeArea(
             top: false,
             child: Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
               decoration: BoxDecoration(
-                color: Theme.of(context).scaffoldBackgroundColor,
-                border: Border(
-                  top: BorderSide(
-                    color: cs.outlineVariant.withValues(alpha: 0.4),
-                  ),
-                ),
+                color: AppColors.surface(context),
+                border: Border(top: BorderSide(color: border)),
               ),
               child: SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
                   onPressed: _saving ? null : _saveAll,
-                  icon: const Icon(Icons.check_rounded),
+                  icon: const Icon(Icons.check_rounded, size: 18),
                   label: const Text('Simpan Semua Alokasi'),
                 ),
               ),
@@ -920,9 +911,6 @@ class _PocketAllocateSheetState extends ConsumerState<_PocketAllocateSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
-
     List<DropdownMenuItem<int?>> buildOptions() => [
       DropdownMenuItem<int?>(
         value: null,
@@ -942,89 +930,97 @@ class _PocketAllocateSheetState extends ConsumerState<_PocketAllocateSheet> {
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        padding: const EdgeInsets.only(bottom: 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Pindah Budget di Saku', style: tt.headlineSmall),
-            const SizedBox(height: 4),
-            Text(
-              'Di dalam saku ${widget.walletName} (total saldo saku tidak berubah).',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            NeobankSheetHeader(
+              title: 'Pindah Saldo Pos',
+              subtitle:
+                  '${widget.walletName} (total saldo fisik tidak berubah)',
+              showDivider: true,
             ),
-            const SizedBox(height: 16),
-            DropdownButtonFormField<int?>(
-              initialValue: _fromPocketId,
-              decoration: const InputDecoration(labelText: 'Dari'),
-              items: buildOptions(),
-              onChanged: (v) => setState(() => _fromPocketId = v),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<int?>(
-              initialValue: _toPocketId,
-              decoration: const InputDecoration(labelText: 'Ke'),
-              items: buildOptions(),
-              onChanged: (v) => setState(() => _toPocketId = v),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _amountCtrl,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              inputFormatters: [ThousandsSeparatorInputFormatter()],
-              decoration: InputDecoration(
-                labelText: 'Nominal',
-                prefixText: 'Rp ',
-                hintText: '200.000',
-                helperText:
-                    'Tersedia di sumber: ${CurrencyFormatter.format(_fromBalance)}',
-              ),
-            ),
-            if (_fromBalance > 0) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ActionChip(
-                    label: Text(
-                      'Semua (${CurrencyFormatter.formatCompact(_fromBalance)})',
-                    ),
-                    onPressed: () {
-                      _amountCtrl.text = CurrencyFormatter.format(
-                        _fromBalance,
-                        withSymbol: false,
-                      );
-                    },
+                  DropdownButtonFormField<int?>(
+                    initialValue: _fromPocketId,
+                    decoration: const InputDecoration(labelText: 'Dari'),
+                    items: buildOptions(),
+                    onChanged: (v) => setState(() => _fromPocketId = v),
                   ),
-                  if (_fromBalance >= 2)
-                    ActionChip(
-                      label: const Text('50%'),
-                      onPressed: () {
-                        _amountCtrl.text = CurrencyFormatter.format(
-                          _fromBalance ~/ 2,
-                          withSymbol: false,
-                        );
-                      },
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<int?>(
+                    initialValue: _toPocketId,
+                    decoration: const InputDecoration(labelText: 'Ke'),
+                    items: buildOptions(),
+                    onChanged: (v) => setState(() => _toPocketId = v),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _amountCtrl,
+                    autofocus: true,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [ThousandsSeparatorInputFormatter()],
+                    decoration: InputDecoration(
+                      labelText: 'Nominal',
+                      prefixText: 'Rp ',
+                      hintText: '200.000',
+                      helperText:
+                          'Tersedia di sumber: ${CurrencyFormatter.format(_fromBalance)}',
                     ),
+                  ),
+                  if (_fromBalance > 0) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        ActionChip(
+                          label: Text(
+                            'Semua (${CurrencyFormatter.formatCompact(_fromBalance)})',
+                          ),
+                          onPressed: () {
+                            _amountCtrl.text = CurrencyFormatter.format(
+                              _fromBalance,
+                              withSymbol: false,
+                            );
+                          },
+                        ),
+                        if (_fromBalance >= 2)
+                          ActionChip(
+                            label: const Text('50%'),
+                            onPressed: () {
+                              _amountCtrl.text = CurrencyFormatter.format(
+                                _fromBalance ~/ 2,
+                                withSymbol: false,
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _noteCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Catatan (opsional)',
+                      hintText: 'Contoh: Sisihkan untuk tabungan bulanan',
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: _saving ? null : _save,
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                      label: const Text('Simpan Alokasi'),
+                    ),
+                  ),
                 ],
-              ),
-            ],
-            const SizedBox(height: 12),
-            TextField(
-              controller: _noteCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Catatan (opsional)',
-                hintText: 'Contoh: Sisihkan untuk tabungan bulanan',
-              ),
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _saving ? null : _save,
-                icon: const Icon(Icons.swap_horiz_rounded),
-                label: const Text('Simpan Alokasi'),
               ),
             ),
           ],

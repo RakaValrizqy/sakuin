@@ -6,6 +6,7 @@ import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
 import 'package:sakuin/core/widgets/category_icon.dart';
 import 'package:sakuin/core/widgets/empty_state.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/trust/trust_detail_screen.dart';
 import 'package:sakuin/features/trust/trust_form_sheet.dart';
 import 'package:sakuin/features/trust/trust_providers.dart';
@@ -33,7 +34,6 @@ class _TrustListScreenState extends ConsumerState<TrustListScreen> {
   Widget build(BuildContext context) {
     final allAsync = ref.watch(allTrustFundsProvider);
     final totalTrustBalance = ref.watch(totalTrustBalanceProvider);
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -67,74 +67,78 @@ class _TrustListScreenState extends ConsumerState<TrustListScreen> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
             children: [
               // Ringkasan Total Dana Titipan yang sedang dipegang
-              Card(
-                color: totalTrustBalance < 0
-                    ? AppColors.expenseContainer(context)
-                          .withValues(alpha: 0.45)
-                    : cs.secondaryContainer.withValues(alpha: 0.45),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        totalTrustBalance < 0
-                            ? 'Total Dana Titipan (Nombok)'
-                            : 'Total Sisa Dana Titipan Dipegang',
-                        style: tt.bodyMedium?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
+              NeobankCard(
+                padding: const EdgeInsets.all(20),
+                borderColor: totalTrustBalance < 0
+                    ? AppColors.expense(context).withValues(alpha: 0.35)
+                    : null,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    NeobankStatusPill(
+                      label: 'Terpisah dari saldo pribadi',
+                      icon: Icons.shield_outlined,
+                      color: totalTrustBalance < 0
+                          ? AppColors.expense(context)
+                          : AppColors.accent(context),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      totalTrustBalance < 0
+                          ? 'Total Dana Titipan (Nombok)'
+                          : 'Total Sisa Dana Titipan Dipegang',
+                      style: tt.labelMedium?.copyWith(
+                        color: AppColors.textMuted(context),
                       ),
-                      const SizedBox(height: 4),
-                      AmountText(
-                        amount: totalTrustBalance,
-                        type: totalTrustBalance < 0 ? 'expense' : null,
-                        style: tt.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
+                    ),
+                    const SizedBox(height: 4),
+                    AmountText(
+                      amount: totalTrustBalance,
+                      type: totalTrustBalance < 0 ? 'expense' : null,
+                      style: tt.headlineMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${openFunds.length} titipan aktif • Tidak masuk Saldo Pribadi, Laporan, & Pos Budget Global.',
+                      style: tt.bodySmall?.copyWith(
+                        color: AppColors.textMuted(context),
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${openFunds.length} titipan aktif • Dipisahkan otomatis dari Saldo Pribadi, Laporan, & Pos Budget Global.',
-                        style: tt.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
 
-              SegmentedButton<String>(
-                showSelectedIcon: false,
-                segments: [
-                  ButtonSegment(
-                    value: 'open',
-                    label: Text('Aktif (${openFunds.length})'),
-                  ),
-                  ButtonSegment(
-                    value: 'closed',
-                    label: Text('Selesai (${closedFunds.length})'),
-                  ),
-                ],
-                selected: {_tab},
-                onSelectionChanged: (s) => setState(() => _tab = s.first),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  segments: [
+                    ButtonSegment(
+                      value: 'open',
+                      label: Text('Aktif (${openFunds.length})'),
+                    ),
+                    ButtonSegment(
+                      value: 'closed',
+                      label: Text('Selesai (${closedFunds.length})'),
+                    ),
+                  ],
+                  selected: {_tab},
+                  onSelectionChanged: (s) => setState(() => _tab = s.first),
+                ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
 
               if (shown.isEmpty)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Center(
-                      child: Text(
-                        _tab == 'open'
-                            ? 'Tidak ada dana titipan aktif saat ini.'
-                            : 'Belum ada dana titipan yang selesai.',
-                        style: tt.bodyMedium?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
+                NeobankCard(
+                  padding: const EdgeInsets.all(24),
+                  child: Center(
+                    child: Text(
+                      _tab == 'open'
+                          ? 'Tidak ada dana titipan aktif saat ini.'
+                          : 'Belum ada dana titipan yang selesai.',
+                      style: tt.bodyMedium?.copyWith(
+                        color: AppColors.textMuted(context),
                       ),
                     ),
                   ),
@@ -142,7 +146,7 @@ class _TrustListScreenState extends ConsumerState<TrustListScreen> {
               else
                 for (final item in shown)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.only(bottom: 12),
                     child: _TrustFundCard(
                       summary: item,
                       onTap: () => Navigator.of(context).push(
@@ -170,109 +174,120 @@ class _TrustFundCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fund = summary.fund;
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final isOverdrawn = summary.balance < 0;
+    final isClosed = fund.status == 'closed';
     final fundColor = Color(fund.color);
     final spendRatio = summary.depositTotal > 0
         ? (summary.spendTotal / summary.depositTotal).clamp(0.0, 1.0)
         : 0.0;
 
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return NeobankCard(
+      padding: const EdgeInsets.all(16),
+      onTap: onTap,
+      borderColor: isOverdrawn
+          ? AppColors.expense(context).withValues(alpha: 0.35)
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  CategoryIconBadge(
-                    iconKey: fund.icon,
-                    colorValue: fund.color,
-                    size: 42,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              CategoryIconBadge(
+                iconKey: fund.icon,
+                colorValue: fund.color,
+                size: 42,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Text(
-                          fund.title,
-                          style: tt.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          'Milik ${fund.ownerName} • ${summary.entryCount} mutasi',
-                          style: tt.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
+                        Expanded(
+                          child: Text(
+                            fund.title,
+                            style: tt.titleSmall,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        if (isClosed) ...[
+                          const SizedBox(width: 6),
+                          NeobankStatusPill(
+                            label: 'Selesai',
+                            color: AppColors.textMuted(context),
+                            backgroundColor: AppColors.surfaceSubtle(context),
+                          ),
+                        ],
                       ],
                     ),
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        isOverdrawn ? 'Nombok' : 'Sisa',
-                        style: tt.labelSmall?.copyWith(
-                          color: isOverdrawn
-                              ? AppColors.expense(context)
-                              : cs.onSurfaceVariant,
-                        ),
-                      ),
-                      AmountText(
-                        amount: isOverdrawn
-                            ? summary.balance.abs()
-                            : summary.balance,
-                        type: isOverdrawn ? 'expense' : null,
-                        style: tt.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              if (summary.depositTotal > 0) ...[
-                const SizedBox(height: 10),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(5),
-                  child: LinearProgressIndicator(
-                    value: spendRatio,
-                    minHeight: 6,
-                    backgroundColor: cs.surfaceContainerHighest,
-                    color: isOverdrawn ? AppColors.expense(context) : fundColor,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
+                    const SizedBox(height: 2),
                     Text(
-                      'Masuk: ${CurrencyFormatter.formatCompact(summary.depositTotal)}',
-                      style: tt.labelSmall?.copyWith(
-                        color: cs.onSurfaceVariant,
+                      'Milik ${fund.ownerName} • ${summary.entryCount} mutasi',
+                      style: tt.bodySmall?.copyWith(
+                        color: AppColors.textMuted(context),
                       ),
-                    ),
-                    Text(
-                      'Terpakai: ${CurrencyFormatter.formatCompact(summary.spendTotal)}',
-                      style: tt.labelSmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
-              ],
+              ),
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    isOverdrawn ? 'Nombok' : 'Sisa',
+                    style: tt.labelSmall?.copyWith(
+                      color: isOverdrawn
+                          ? AppColors.expense(context)
+                          : AppColors.textMuted(context),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  AmountText(
+                    amount: isOverdrawn
+                        ? summary.balance.abs()
+                        : summary.balance,
+                    type: isOverdrawn ? 'expense' : null,
+                    style: tt.titleMedium,
+                  ),
+                ],
+              ),
             ],
           ),
-        ),
+          if (summary.depositTotal > 0) ...[
+            const SizedBox(height: 14),
+            NeobankProgressBar(
+              value: spendRatio,
+              height: 6,
+              color: isOverdrawn ? AppColors.expense(context) : fundColor,
+            ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Masuk ${CurrencyFormatter.formatCompact(summary.depositTotal)}',
+                  style: tt.labelSmall?.copyWith(
+                    color: AppColors.textMuted(context),
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                Text(
+                  'Terpakai ${CurrencyFormatter.formatCompact(summary.spendTotal)}',
+                  style: tt.labelSmall?.copyWith(
+                    color: AppColors.textMuted(context),
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }

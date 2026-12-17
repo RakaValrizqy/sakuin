@@ -14,6 +14,7 @@ class AmountText extends ConsumerWidget {
     this.compact = false,
     this.respectHideBalance = true,
     this.maxLines = 1,
+    this.textAlign,
   });
 
   final int amount;
@@ -25,6 +26,7 @@ class AmountText extends ConsumerWidget {
   final bool compact;
   final bool respectHideBalance;
   final int maxLines;
+  final TextAlign? textAlign;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -58,13 +60,17 @@ class AmountText extends ConsumerWidget {
       text = CurrencyFormatter.format(amount);
     }
 
-    final baseStyle = style ?? Theme.of(context).textTheme.titleMedium;
+    final baseStyle =
+        style ??
+        Theme.of(context).textTheme.titleMedium ??
+        const TextStyle(fontSize: 16, fontWeight: FontWeight.w600);
     return Text(
       text,
       maxLines: maxLines,
       overflow: TextOverflow.ellipsis,
-      style: baseStyle?.copyWith(
-        color: color ?? baseStyle.color,
+      textAlign: textAlign,
+      style: baseStyle.copyWith(
+        color: color ?? baseStyle.color ?? AppColors.textPrimary(context),
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );

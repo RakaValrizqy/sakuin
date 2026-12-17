@@ -6,6 +6,7 @@ import 'package:sakuin/core/db/db_provider.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/debt/debt_detail_screen.dart';
 import 'package:sakuin/features/transaction/transaction_form_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
@@ -32,7 +33,7 @@ class WalletLedgerScreen extends ConsumerStatefulWidget {
 class _WalletLedgerScreenState extends ConsumerState<WalletLedgerScreen> {
   final _searchCtrl = TextEditingController();
   bool _searching = false;
-  String _filter = 'all'; // 'all' | 'expense' | 'income' | 'transfer' | 'debt' | 'unallocated'
+  String _filter = 'all'; // 'all' | 'expense' | 'income' | 'transfer' | 'debt' | 'trust' | 'unallocated'
   List<WalletLedgerEntry> _entries = const [];
   bool _loading = true;
 
@@ -138,8 +139,10 @@ class _WalletLedgerScreenState extends ConsumerState<WalletLedgerScreen> {
       }
     }
 
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final muted = AppColors.textMuted(context);
+    final accent = AppColors.accent(context);
+    final border = AppColors.border(context);
 
     return Scaffold(
       appBar: AppBar(
@@ -148,9 +151,12 @@ class _WalletLedgerScreenState extends ConsumerState<WalletLedgerScreen> {
                 controller: _searchCtrl,
                 autofocus: true,
                 decoration: const InputDecoration(
-                  hintText: 'Cari item, merchant, nominal (mis. 18000)...',
+                  hintText: 'Cari item, merchant, nominal...',
                   border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
                   filled: false,
+                  contentPadding: EdgeInsets.zero,
                 ),
                 onChanged: (_) => setState(() {}),
               )
@@ -187,78 +193,92 @@ class _WalletLedgerScreenState extends ConsumerState<WalletLedgerScreen> {
           children: [
             // Ringkasan Saldo & Arus Mutasi Dompet
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: Card(
-                color: cs.primaryContainer.withValues(alpha: 0.35),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Saldo Tercatat Sekarang',
-                            style: tt.labelMedium?.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                          Text(
-                            '${filtered.length} mutasi',
-                            style: tt.labelSmall?.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      AmountText(
-                        amount: currentBalance,
-                        style: tt.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: NeobankCard(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Saldo Tercatat Sekarang',
+                          style: tt.bodySmall?.copyWith(color: muted),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Masuk: +${CurrencyFormatter.formatCompact(totalIn)}',
-                              style: tt.labelMedium?.copyWith(
-                                color: AppColors.income(context),
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: Text(
-                              'Keluar: -${CurrencyFormatter.formatCompact(totalOut)}',
-                              textAlign: TextAlign.end,
-                              style: tt.labelMedium?.copyWith(
-                                color: AppColors.expense(context),
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Cocokkan "Saldo setelah" di tiap baris dengan mutasi bank untuk menemukan transaksi yang selisih. Ketuk baris untuk mengedit.',
-                        style: tt.labelSmall?.copyWith(
-                          color: cs.onSurfaceVariant,
+                        NeobankStatusPill(
+                          label: '${filtered.length} mutasi',
+                          color: muted,
+                          backgroundColor: AppColors.surfaceSubtle(context),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    AmountText(amount: currentBalance, style: tt.headlineSmall),
+                    const SizedBox(height: 12),
+                    Divider(height: 1, thickness: 1, color: border),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Total Masuk',
+                                style: tt.labelSmall?.copyWith(color: muted),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '+${CurrencyFormatter.formatCompact(totalIn)}',
+                                style: tt.titleSmall?.copyWith(
+                                  color: AppColors.income(context),
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                'Total Keluar',
+                                style: tt.labelSmall?.copyWith(color: muted),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '-${CurrencyFormatter.formatCompact(totalOut)}',
+                                style: tt.titleSmall?.copyWith(
+                                  color: AppColors.expense(context),
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Cocokkan saldo berjalan di tiap baris dengan mutasi bank. Ketuk baris untuk mengedit.',
+                      style: tt.labelSmall?.copyWith(color: muted),
+                    ),
+                  ],
                 ),
               ),
             ),
 
             // Filter Chips
             SizedBox(
-              height: 42,
+              height: 40,
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 scrollDirection: Axis.horizontal,
@@ -268,38 +288,38 @@ class _WalletLedgerScreenState extends ConsumerState<WalletLedgerScreen> {
                     selected: _filter == 'all',
                     onTap: () => setState(() => _filter = 'all'),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   _FilterPill(
                     label: 'Pengeluaran',
                     selected: _filter == 'expense',
                     onTap: () => setState(() => _filter = 'expense'),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   _FilterPill(
                     label: 'Pemasukan',
                     selected: _filter == 'income',
                     onTap: () => setState(() => _filter = 'income'),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   _FilterPill(
                     label: 'Transfer',
                     selected: _filter == 'transfer',
                     onTap: () => setState(() => _filter = 'transfer'),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   _FilterPill(
                     label: 'Hutang/Piutang',
                     selected: _filter == 'debt',
                     onTap: () => setState(() => _filter = 'debt'),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   _FilterPill(
                     label: 'Dana Titipan',
                     selected: _filter == 'trust',
                     onTap: () => setState(() => _filter = 'trust'),
                   ),
                   if (hasPockets) ...[
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 8),
                     _FilterPill(
                       label: 'Tanpa Pos',
                       selected: _filter == 'unallocated',
@@ -309,217 +329,203 @@ class _WalletLedgerScreenState extends ConsumerState<WalletLedgerScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 12),
 
-            // Daftar Mutasi dengan Saldo Berjalan
+            // Daftar Mutasi dengan Saldo Berjalan (Lazy grouped card with hairline dividers)
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : filtered.isEmpty
                   ? Center(
                       child: Text(
-                        'Tidak ada mutasi yang cocok.',
-                        style: tt.bodyMedium?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
+                        'Tidak ada mutasi yang cocok',
+                        style: tt.bodyMedium?.copyWith(color: muted),
                       ),
                     )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-                      itemCount: filtered.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (_, idx) {
-                        final e = filtered[idx];
-                        final dt = e.timestamp > 0
-                            ? DateTime.fromMillisecondsSinceEpoch(e.timestamp)
-                                  .toLocal()
-                            : null;
-                        final isPositive = e.delta >= 0;
-                        final deltaColor = isPositive
-                            ? AppColors.income(context)
-                            : AppColors.expense(context);
-                        final canTap =
-                            e.transactionDetail != null ||
-                            e.debtId != null ||
-                            e.trustFundId != null;
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      child: NeobankCard(
+                        padding: EdgeInsets.zero,
+                        child: ListView.separated(
+                          padding: EdgeInsets.zero,
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, _) => Divider(
+                            height: 1,
+                            thickness: 1,
+                            indent: 64,
+                            endIndent: 16,
+                            color: border,
+                          ),
+                          itemBuilder: (_, idx) {
+                            final e = filtered[idx];
+                            final dt = e.timestamp > 0
+                                ? DateTime.fromMillisecondsSinceEpoch(
+                                    e.timestamp,
+                                  ).toLocal()
+                                : null;
+                            final isPositive = e.delta >= 0;
+                            final deltaColor = isPositive
+                                ? AppColors.income(context)
+                                : AppColors.expense(context);
+                            final canTap =
+                                e.transactionDetail != null ||
+                                e.debtId != null ||
+                                e.trustFundId != null;
 
-                        return Card(
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(18),
-                            onTap: !canTap
-                                ? null
-                                : () async {
-                                    if (e.transactionDetail != null) {
-                                      final ok = await showTransactionFormSheet(
-                                        context,
-                                        existing: e.transactionDetail,
-                                      );
-                                      if (ok == true) _load();
-                                    } else if (e.debtId != null) {
-                                      await Navigator.of(context).push(
-                                        MaterialPageRoute(
-                                          builder: (_) => DebtDetailScreen(
-                                            debtId: e.debtId!,
+                            return InkWell(
+                              onTap: !canTap
+                                  ? null
+                                  : () async {
+                                      if (e.transactionDetail != null) {
+                                        final ok =
+                                            await showTransactionFormSheet(
+                                              context,
+                                              existing: e.transactionDetail,
+                                            );
+                                        if (ok == true) _load();
+                                      } else if (e.debtId != null) {
+                                        await Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) => DebtDetailScreen(
+                                              debtId: e.debtId!,
+                                            ),
                                           ),
-                                        ),
-                                      );
-                                      _load();
-                                    } else if (e.trustFundId != null) {
-                                      await Navigator.of(context).push(
-                                        MaterialPageRoute(
-                                          builder: (_) => TrustDetailScreen(
-                                            fundId: e.trustFundId!,
+                                        );
+                                        _load();
+                                      } else if (e.trustFundId != null) {
+                                        await Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) => TrustDetailScreen(
+                                              fundId: e.trustFundId!,
+                                            ),
                                           ),
+                                        );
+                                        _load();
+                                      }
+                                    },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 12,
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      width: 36,
+                                      height: 36,
+                                      decoration: BoxDecoration(
+                                        color: deltaColor.withValues(
+                                          alpha: 0.14,
                                         ),
-                                      );
-                                      _load();
-                                    }
-                                  },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 11,
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Container(
-                                    width: 36,
-                                    height: 36,
-                                    decoration: BoxDecoration(
-                                      color: deltaColor.withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(10),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Icon(
+                                        _iconForKind(e.kind),
+                                        size: 18,
+                                        color: deltaColor,
+                                      ),
                                     ),
-                                    child: Icon(
-                                      _iconForKind(e.kind),
-                                      size: 18,
-                                      color: deltaColor,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          e.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: tt.titleSmall?.copyWith(
-                                            fontWeight: FontWeight.w700,
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            e.title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: tt.titleSmall,
                                           ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          e.subtitle,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: tt.bodySmall?.copyWith(
-                                            color: cs.onSurfaceVariant,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Wrap(
-                                          spacing: 6,
-                                          runSpacing: 4,
-                                          crossAxisAlignment:
-                                              WrapCrossAlignment.center,
-                                          children: [
-                                            if (dt != null)
-                                              Text(
-                                                '${AppDateUtils.formatShortDate(dt)} ${AppDateUtils.formatTime(dt)}',
-                                                style: tt.labelSmall?.copyWith(
-                                                  color: cs.onSurfaceVariant,
-                                                ),
+                                          if (e.subtitle.isNotEmpty) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              e.subtitle,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: tt.bodySmall?.copyWith(
+                                                color: muted,
                                               ),
-                                            if (e.kind == 'trust')
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 1.5,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: cs.secondaryContainer
-                                                      .withValues(alpha: 0.7),
-                                                  borderRadius:
-                                                      BorderRadius.circular(6),
-                                                ),
-                                                child: Text(
-                                                  'Dana Titipan',
+                                            ),
+                                          ],
+                                          const SizedBox(height: 6),
+                                          Wrap(
+                                            spacing: 6,
+                                            runSpacing: 4,
+                                            crossAxisAlignment:
+                                                WrapCrossAlignment.center,
+                                            children: [
+                                              if (dt != null)
+                                                Text(
+                                                  '${AppDateUtils.formatShortDate(dt)} ${AppDateUtils.formatTime(dt)}',
                                                   style: tt.labelSmall
-                                                      ?.copyWith(
-                                                        fontSize: 10,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                      ),
+                                                      ?.copyWith(color: muted),
                                                 ),
-                                              )
-                                            else if (hasPockets &&
-                                                e.kind != 'initial')
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 1.5,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: e.pocketName != null
-                                                      ? cs.primaryContainer
-                                                            .withValues(
-                                                              alpha: 0.55,
-                                                            )
-                                                      : cs.surfaceContainerHighest,
-                                                  borderRadius:
-                                                      BorderRadius.circular(6),
-                                                ),
-                                                child: Text(
-                                                  e.pocketName != null
+                                              if (e.kind == 'trust')
+                                                NeobankStatusPill(
+                                                  label: 'Dana Titipan',
+                                                  color: AppColors.transfer(
+                                                    context,
+                                                  ),
+                                                )
+                                              else if (hasPockets &&
+                                                  e.kind != 'initial')
+                                                NeobankStatusPill(
+                                                  label: e.pocketName != null
                                                       ? 'Pos ${e.pocketName}'
                                                       : 'Saldo Bebas',
-                                                  style: tt.labelSmall
-                                                      ?.copyWith(
-                                                        fontSize: 10,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                      ),
+                                                  color: e.pocketName != null
+                                                      ? accent
+                                                      : muted,
+                                                  backgroundColor:
+                                                      e.pocketName != null
+                                                      ? AppColors.accentSoft(
+                                                          context,
+                                                        )
+                                                      : AppColors.surfaceSubtle(
+                                                          context,
+                                                        ),
                                                 ),
-                                              ),
-                                          ],
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        Text(
+                                          '${isPositive ? '+' : '-'}${CurrencyFormatter.format(e.delta.abs())}',
+                                          style: tt.titleSmall?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                            color: deltaColor,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          'Saldo ${CurrencyFormatter.format(e.runningBalanceAfter)}',
+                                          style: tt.labelSmall?.copyWith(
+                                            color: muted,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
                                         ),
                                       ],
                                     ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
-                                      Text(
-                                        '${isPositive ? '+' : '-'}${CurrencyFormatter.format(e.delta.abs())}',
-                                        style: tt.titleSmall?.copyWith(
-                                          fontWeight: FontWeight.w800,
-                                          color: deltaColor,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 3),
-                                      Text(
-                                        'Saldo ${CurrencyFormatter.format(e.runningBalanceAfter)}',
-                                        style: tt.labelSmall?.copyWith(
-                                          color: cs.onSurfaceVariant,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
-                          ),
-                        );
-                      },
+                            );
+                          },
+                        ),
+                      ),
                     ),
             ),
           ],

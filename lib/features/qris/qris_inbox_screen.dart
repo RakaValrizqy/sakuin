@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sakuin/core/constants/app_colors.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/db/db_provider.dart';
 import 'package:sakuin/core/services/notification_capture_service.dart';
@@ -10,6 +11,7 @@ import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/receipt_parser.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/category/category_form_sheet.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/debt/settle_debt_from_income_sheet.dart';
@@ -482,229 +484,259 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
                     .toList();
 
           return SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              4,
-              20,
-              MediaQuery.of(ctx).viewInsets.bottom + 24,
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  isIncome
+                NeobankSheetHeader(
+                  title: isIncome
                       ? 'Simpan Pemasukan Notifikasi'
                       : 'Simpan Pengeluaran QRIS',
-                  style: Theme.of(ctx).textTheme.titleLarge,
+                  subtitle: '${draft.merchantName} • ${draft.bankName}',
+                  showDivider: true,
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  '${draft.merchantName} • ${draft.bankName}',
-                  style: Theme.of(ctx).textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 4),
-                AmountText(
-                  amount: draft.amount,
-                  type: isIncome ? 'income' : 'expense',
-                  style: Theme.of(ctx).textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: itemCtrl,
-                  textCapitalization: TextCapitalization.sentences,
-                  onChanged: (_) => setModalState(() {}),
-                  decoration: InputDecoration(
-                    labelText: 'Nama item / transaksi',
-                    hintText: isIncome
-                        ? 'Contoh: Gaji, Transfer teman, Reimburse'
-                        : 'Contoh: Kopi susu, Makan siang, Parkir',
-                    prefixIcon: const Icon(Icons.edit_note_rounded),
-                    suffixIcon: itemCtrl.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear_rounded),
-                            onPressed: () => setModalState(() {
-                              itemCtrl.clear();
-                            }),
-                          )
-                        : null,
-                  ),
-                ),
-                if (suggestions.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 36,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: suggestions.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 6),
-                      itemBuilder: (_, idx) {
-                        final item = suggestions[idx];
-                        return ActionChip(
-                          visualDensity: VisualDensity.compact,
-                          label: Text(
-                            item.lastAmount > 0
-                                ? '${item.displayName} • ${CurrencyFormatter.formatCompact(item.lastAmount)}'
-                                : item.displayName,
-                            style: Theme.of(ctx).textTheme.labelSmall,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      NeobankCard(
+                        color: AppColors.surfaceSubtle(ctx),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        radius: 16,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Nominal',
+                              style: Theme.of(ctx).textTheme.bodySmall
+                                  ?.copyWith(color: AppColors.textMuted(ctx)),
+                            ),
+                            AmountText(
+                              amount: draft.amount,
+                              type: isIncome ? 'income' : 'expense',
+                              signed: isIncome,
+                              style: Theme.of(ctx).textTheme.titleLarge,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: itemCtrl,
+                        textCapitalization: TextCapitalization.sentences,
+                        onChanged: (_) => setModalState(() {}),
+                        decoration: InputDecoration(
+                          labelText: 'Nama item / transaksi',
+                          hintText: isIncome
+                              ? 'Contoh: Gaji, Transfer teman, Reimburse'
+                              : 'Contoh: Kopi susu, Makan siang, Parkir',
+                          prefixIcon: const Icon(Icons.edit_note_rounded),
+                          suffixIcon: itemCtrl.text.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.clear_rounded),
+                                  onPressed: () => setModalState(() {
+                                    itemCtrl.clear();
+                                  }),
+                                )
+                              : null,
+                        ),
+                      ),
+                      if (suggestions.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          height: 36,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: suggestions.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 6),
+                            itemBuilder: (_, idx) {
+                              final item = suggestions[idx];
+                              return ActionChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  item.lastAmount > 0
+                                      ? '${item.displayName} • ${CurrencyFormatter.formatCompact(item.lastAmount)}'
+                                      : item.displayName,
+                                  style: Theme.of(ctx).textTheme.labelSmall,
+                                ),
+                                onPressed: () => setModalState(() {
+                                  itemCtrl.text = item.displayName;
+                                  itemCtrl.selection = TextSelection.collapsed(
+                                    offset: item.displayName.length,
+                                  );
+                                  if (item.lastMerchantName != null &&
+                                      item.lastMerchantName!
+                                          .trim()
+                                          .isNotEmpty &&
+                                      merchantCtrl.text.trim().isEmpty) {
+                                    merchantCtrl.text = item.lastMerchantName!
+                                        .trim();
+                                  }
+                                  if (item.lastCategoryId != null &&
+                                      modalCategories.any(
+                                        (c) => c.id == item.lastCategoryId,
+                                      )) {
+                                    categoryId = item.lastCategoryId;
+                                  }
+                                  if (item.lastPocketId != null &&
+                                      walletPockets.any(
+                                        (p) => p.pocket.id == item.lastPocketId,
+                                      )) {
+                                    pocketId = item.lastPocketId;
+                                  }
+                                }),
+                              );
+                            },
                           ),
-                          onPressed: () => setModalState(() {
-                            itemCtrl.text = item.displayName;
-                            itemCtrl.selection = TextSelection.collapsed(
-                              offset: item.displayName.length,
-                            );
-                            if (item.lastMerchantName != null &&
-                                item.lastMerchantName!.trim().isNotEmpty &&
-                                merchantCtrl.text.trim().isEmpty) {
-                              merchantCtrl.text = item.lastMerchantName!.trim();
-                            }
-                            if (item.lastCategoryId != null &&
-                                modalCategories.any(
-                                  (c) => c.id == item.lastCategoryId,
-                                )) {
-                              categoryId = item.lastCategoryId;
-                            }
-                            if (item.lastPocketId != null &&
-                                walletPockets.any(
-                                  (p) => p.pocket.id == item.lastPocketId,
-                                )) {
-                              pocketId = item.lastPocketId;
-                            }
-                          }),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                TextField(
-                  controller: merchantCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: InputDecoration(
-                    labelText: isIncome
-                        ? 'Pengirim / sumber (opsional)'
-                        : 'Nama merchant / toko (diingat otomatis)',
-                    hintText: isIncome
-                        ? 'Contoh: Nama pengirim'
-                        : 'Contoh: Kopi Kenangan, Indomaret',
-                    prefixIcon: const Icon(Icons.storefront_rounded),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<int>(
-                  initialValue: walletId,
-                  decoration: const InputDecoration(labelText: 'Dompet / Saku'),
-                  items: [
-                    for (final wb in wallets)
-                      DropdownMenuItem(
-                        value: wb.wallet.id,
-                        child: Text(wb.wallet.name),
-                      ),
-                  ],
-                  onChanged: (v) => setModalState(() {
-                    if (v != null) {
-                      walletId = v;
-                      pocketId = null;
-                    }
-                  }),
-                ),
-                if (walletPockets.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<int?>(
-                    initialValue: pocketId,
-                    decoration: const InputDecoration(
-                      labelText: 'Pos Budget Saku (opsional)',
-                    ),
-                    items: [
-                      const DropdownMenuItem<int?>(
-                        value: null,
-                        child: Text('Saldo Bebas'),
-                      ),
-                      for (final p in walletPockets)
-                        DropdownMenuItem<int?>(
-                          value: p.pocket.id,
-                          child: Text(p.pocket.name),
                         ),
-                    ],
-                    onChanged: (v) => setModalState(() {
-                      pocketId = v;
-                      if (v != null) splitIncomeAfter = false;
-                    }),
-                  ),
-                  if (isIncome && pocketId == null)
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: const Text(
-                        'Bagi pemasukan per persentase (%) ke pos budget',
-                      ),
-                      value: splitIncomeAfter,
-                      onChanged: (v) =>
-                          setModalState(() => splitIncomeAfter = v ?? false),
-                    ),
-                ],
-                const SizedBox(height: 10),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<int?>(
-                        key: ValueKey(
-                          'qris_cat_${modalCategories.length}_$categoryId',
+                      ],
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: merchantCtrl,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: InputDecoration(
+                          labelText: isIncome
+                              ? 'Pengirim / sumber (opsional)'
+                              : 'Nama merchant / toko (diingat otomatis)',
+                          hintText: isIncome
+                              ? 'Contoh: Nama pengirim'
+                              : 'Contoh: Kopi Kenangan, Indomaret',
+                          prefixIcon: const Icon(Icons.storefront_rounded),
                         ),
-                        initialValue:
-                            modalCategories.any((c) => c.id == categoryId)
-                            ? categoryId
-                            : (modalCategories.isNotEmpty
-                                  ? modalCategories.first.id
-                                  : null),
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<int>(
+                        initialValue: walletId,
                         decoration: const InputDecoration(
-                          labelText: 'Kategori',
+                          labelText: 'Dompet / Saku',
                         ),
                         items: [
-                          for (final c in modalCategories)
-                            DropdownMenuItem<int?>(
-                              value: c.id,
-                              child: Text(c.name),
+                          for (final wb in wallets)
+                            DropdownMenuItem(
+                              value: wb.wallet.id,
+                              child: Text(wb.wallet.name),
                             ),
                         ],
-                        onChanged: (v) => setModalState(() => categoryId = v),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton.filledTonal(
-                      tooltip: 'Tambah kategori',
-                      icon: const Icon(Icons.add_rounded),
-                      onPressed: () async {
-                        final newId = await showCategoryFormSheet(
-                          ctx,
-                          initialType: isIncome ? 'income' : 'expense',
-                        );
-                        if (newId == null) return;
-                        final refreshed = await ref
-                            .read(appDatabaseProvider)
-                            .getCategoriesByRecentUsage(
-                              isIncome ? 'income' : 'expense',
-                            );
-                        setModalState(() {
-                          modalCategories = refreshed;
-                          if (modalCategories.any((c) => c.id == newId)) {
-                            categoryId = newId;
+                        onChanged: (v) => setModalState(() {
+                          if (v != null) {
+                            walletId = v;
+                            pocketId = null;
                           }
-                        });
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: () => Navigator.pop(ctx, true),
-                    icon: const Icon(Icons.check_rounded),
-                    label: Text(
-                      isIncome ? 'Simpan Pemasukan' : 'Simpan Pengeluaran',
-                    ),
+                        }),
+                      ),
+                      if (walletPockets.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<int?>(
+                          initialValue: pocketId,
+                          decoration: const InputDecoration(
+                            labelText: 'Pos Budget Saku (opsional)',
+                          ),
+                          items: [
+                            const DropdownMenuItem<int?>(
+                              value: null,
+                              child: Text('Saldo Bebas'),
+                            ),
+                            for (final p in walletPockets)
+                              DropdownMenuItem<int?>(
+                                value: p.pocket.id,
+                                child: Text(p.pocket.name),
+                              ),
+                          ],
+                          onChanged: (v) => setModalState(() {
+                            pocketId = v;
+                            if (v != null) splitIncomeAfter = false;
+                          }),
+                        ),
+                        if (isIncome && pocketId == null)
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: const Text(
+                              'Bagi pemasukan per persentase (%) ke pos budget',
+                            ),
+                            value: splitIncomeAfter,
+                            onChanged: (v) => setModalState(
+                              () => splitIncomeAfter = v ?? false,
+                            ),
+                          ),
+                      ],
+                      const SizedBox(height: 12),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<int?>(
+                              key: ValueKey(
+                                'qris_cat_${modalCategories.length}_$categoryId',
+                              ),
+                              initialValue:
+                                  modalCategories.any((c) => c.id == categoryId)
+                                  ? categoryId
+                                  : (modalCategories.isNotEmpty
+                                        ? modalCategories.first.id
+                                        : null),
+                              decoration: const InputDecoration(
+                                labelText: 'Kategori',
+                              ),
+                              items: [
+                                for (final c in modalCategories)
+                                  DropdownMenuItem<int?>(
+                                    value: c.id,
+                                    child: Text(c.name),
+                                  ),
+                              ],
+                              onChanged: (v) =>
+                                  setModalState(() => categoryId = v),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filledTonal(
+                            tooltip: 'Tambah kategori',
+                            icon: const Icon(Icons.add_rounded),
+                            onPressed: () async {
+                              final newId = await showCategoryFormSheet(
+                                ctx,
+                                initialType: isIncome ? 'income' : 'expense',
+                              );
+                              if (newId == null) return;
+                              final refreshed = await ref
+                                  .read(appDatabaseProvider)
+                                  .getCategoriesByRecentUsage(
+                                    isIncome ? 'income' : 'expense',
+                                  );
+                              setModalState(() {
+                                modalCategories = refreshed;
+                                if (modalCategories.any((c) => c.id == newId)) {
+                                  categoryId = newId;
+                                }
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: () => Navigator.pop(ctx, true),
+                          icon: const Icon(Icons.check_rounded),
+                          label: Text(
+                            isIncome
+                                ? 'Simpan Pemasukan'
+                                : 'Simpan Pengeluaran',
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -802,96 +834,114 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Pakai Paket "${chosen.template.name}"',
-                style: Theme.of(ctx).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                '${chosen.items.length} item (${chosen.totalQuantity} qty) • Total paket ${CurrencyFormatter.format(chosen.totalAmount)}',
-                style: Theme.of(ctx).textTheme.bodyMedium,
-              ),
-              if (!isExactTotal) ...[
-                const SizedBox(height: 8),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Theme.of(ctx).colorScheme.tertiaryContainer
-                        .withValues(alpha: 0.55),
-                    borderRadius: BorderRadius.circular(10),
+        builder: (ctx, setModalState) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            NeobankSheetHeader(
+              title: 'Pakai Paket "${chosen.template.name}"',
+              subtitle:
+                  '${chosen.items.length} item (${chosen.totalQuantity} qty) • Total ${CurrencyFormatter.format(chosen.totalAmount)}',
+              showDivider: true,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (!isExactTotal) ...[
+                    NeobankCard(
+                      color: AppColors.warningContainer(ctx),
+                      borderColor: AppColors.warning(ctx)
+                          .withValues(alpha: 0.3),
+                      padding: const EdgeInsets.all(12),
+                      radius: 14,
+                      child: Text(
+                        'Nominal notifikasi/QRIS ${CurrencyFormatter.format(draft.amount)} berbeda dengan total paket ${CurrencyFormatter.format(chosen.totalAmount)}. Disarankan ketuk "Sesuaikan Item" agar pas.',
+                        style: Theme.of(ctx).textTheme.bodySmall
+                            ?.copyWith(color: AppColors.textPrimary(ctx)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  NeobankCard(
+                    color: AppColors.surfaceSubtle(ctx),
+                    padding: const EdgeInsets.all(14),
+                    radius: 16,
+                    child: Column(
+                      children: [
+                        for (final it in chosen.items)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    it.quantity > 1
+                                        ? '• ${it.quantity}x ${it.itemName}'
+                                        : '• ${it.itemName}',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  CurrencyFormatter.format(it.amount),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                  child: Text(
-                    'Nominal notifikasi/QRIS ${CurrencyFormatter.format(draft.amount)} berbeda dengan total paket ${CurrencyFormatter.format(chosen.totalAmount)}. Disarankan ketuk "Sesuaikan Item" agar pas.',
-                    style: Theme.of(ctx).textTheme.bodySmall,
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<int>(
+                    initialValue: walletId,
+                    decoration: const InputDecoration(
+                      labelText: 'Dompet / Saku',
+                    ),
+                    items: [
+                      for (final wb in wallets)
+                        DropdownMenuItem(
+                          value: wb.wallet.id,
+                          child: Text(wb.wallet.name),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setModalState(() => walletId = v);
+                    },
                   ),
-                ),
-              ],
-              const SizedBox(height: 10),
-              for (final it in chosen.items)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  const SizedBox(height: 18),
+                  Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          it.quantity > 1
-                              ? '• ${it.quantity}x ${it.itemName}'
-                              : '• ${it.itemName}',
-                          overflow: TextOverflow.ellipsis,
+                        child: OutlinedButton.icon(
+                          onPressed: () => Navigator.pop(ctx, 'customize'),
+                          icon: const Icon(Icons.tune_rounded, size: 18),
+                          label: const Text('Sesuaikan'),
                         ),
                       ),
-                      Text(
-                        CurrencyFormatter.format(it.amount),
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: () => Navigator.pop(ctx, 'apply'),
+                          icon: const Icon(Icons.bolt_rounded, size: 18),
+                          label: const Text('Simpan'),
+                        ),
                       ),
                     ],
                   ),
-                ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<int>(
-                initialValue: walletId,
-                decoration: const InputDecoration(labelText: 'Dompet / Saku'),
-                items: [
-                  for (final wb in wallets)
-                    DropdownMenuItem(
-                      value: wb.wallet.id,
-                      child: Text(wb.wallet.name),
-                    ),
-                ],
-                onChanged: (v) {
-                  if (v != null) setModalState(() => walletId = v);
-                },
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => Navigator.pop(ctx, 'customize'),
-                      icon: const Icon(Icons.tune_rounded, size: 18),
-                      label: const Text('Sesuaikan Item'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () => Navigator.pop(ctx, 'apply'),
-                      icon: const Icon(Icons.bolt_rounded, size: 18),
-                      label: const Text('Simpan Langsung'),
-                    ),
-                  ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -1118,11 +1168,13 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
         ref.watch(transactionTemplatesProvider).valueOrNull ?? const [];
 
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final accent = AppColors.accent(context);
+    final muted = AppColors.textMuted(context);
+    final notifActive = notifStatus?.isActive ?? false;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Auto Catat (Gmail & Notif)'),
+        title: const Text('Auto-Catat (Gmail & Notif)'),
         actions: [
           if (_connected)
             IconButton(
@@ -1159,413 +1211,504 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
           : RefreshIndicator(
               onRefresh: _syncNow,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
                 children: [
+                  const NeobankSectionHeader(
+                    title: 'Sumber Otomatis',
+                    padding: EdgeInsets.fromLTRB(4, 8, 4, 12),
+                  ),
                   // Status Auto-Catat dari Notifikasi HP (100% Lokal, Opsional)
-                  Card(
-                    color: (notifStatus?.isActive ?? false)
-                        ? cs.secondaryContainer.withValues(alpha: 0.35)
+                  NeobankCard(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    borderColor: notifActive
+                        ? accent.withValues(
+                            alpha: AppColors.isDark(context) ? 0.35 : 0.25,
+                          )
                         : null,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Column(
-                        children: [
-                          SwitchListTile(
-                            secondary: Icon(
+                    child: Column(
+                      children: [
+                        SwitchListTile(
+                          secondary: Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: notifActive
+                                  ? AppColors.accentSoft(context)
+                                  : AppColors.surfaceSubtle(context),
+                              borderRadius: BorderRadius.circular(11),
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(
                               Icons.notifications_active_outlined,
-                              color: (notifStatus?.isActive ?? false)
-                                  ? cs.primary
-                                  : cs.onSurfaceVariant,
+                              size: 19,
+                              color: notifActive ? accent : muted,
                             ),
-                            title: const Text('Auto-Catat Notifikasi HP'),
-                            subtitle: Text(
-                              (notifStatus?.isActive ?? false)
-                                  ? 'Aktif • Menangkap notifikasi bank & e-wallet secara lokal (GoPay, BCA, Mandiri, DANA, OVO, SeaBank, dll.)'
-                                  : (notifStatus?.enabledInApp == true &&
-                                            !(notifStatus
-                                                    ?.osPermissionGranted ??
-                                                false)
-                                        ? 'Izin Akses Notifikasi Android belum diaktifkan'
-                                        : 'Opsional (100% lokal di HP) — tangkap transaksi yang tidak mengirim email'),
-                            ),
-                            value: notifStatus?.enabledInApp ?? false,
-                            onChanged: (v) async {
-                              final svc = ref.read(
-                                notificationCaptureServiceProvider,
-                              );
-                              await svc.setEnabled(v);
-                              ref.invalidate(notificationCaptureStatusProvider);
-                              if (v) {
-                                final granted = await svc
-                                    .isOsPermissionGranted();
-                                if (!granted && context.mounted) {
-                                  await svc.openOsListenerSettings();
-                                }
+                          ),
+                          title: Row(
+                            children: [
+                              const Flexible(
+                                child: Text('Notifikasi HP (Lokal)'),
+                              ),
+                              if (notifActive) ...[
+                                const SizedBox(width: 8),
+                                const NeobankStatusPill(
+                                  label: 'Aktif',
+                                  showDot: true,
+                                ),
+                              ],
+                            ],
+                          ),
+                          subtitle: Text(
+                            notifActive
+                                ? 'Menangkap notifikasi bank & e-wallet secara lokal (GoPay, BCA, Mandiri, DANA, OVO, SeaBank, dll.)'
+                                : (notifStatus?.enabledInApp == true &&
+                                          !(notifStatus?.osPermissionGranted ??
+                                              false)
+                                      ? 'Izin Akses Notifikasi Android belum diaktifkan'
+                                      : 'Opsional (100% lokal di HP) — tangkap transaksi yang tidak mengirim email'),
+                          ),
+                          value: notifStatus?.enabledInApp ?? false,
+                          onChanged: (v) async {
+                            final svc = ref.read(
+                              notificationCaptureServiceProvider,
+                            );
+                            await svc.setEnabled(v);
+                            ref.invalidate(notificationCaptureStatusProvider);
+                            if (v) {
+                              final granted = await svc.isOsPermissionGranted();
+                              if (!granted && context.mounted) {
+                                await svc.openOsListenerSettings();
                               }
+                            }
+                          },
+                        ),
+                        if (notifStatus?.isActive == true) ...[
+                          Divider(
+                            height: 1,
+                            indent: 16,
+                            endIndent: 16,
+                            color: AppColors.border(context),
+                          ),
+                          SwitchListTile(
+                            dense: true,
+                            title: const Text(
+                              'Tangkap juga notifikasi dana masuk',
+                            ),
+                            subtitle: const Text(
+                              'Transfer masuk & top up ikut masuk antrean review sebagai pemasukan',
+                            ),
+                            value: notifStatus?.captureIncome ?? true,
+                            onChanged: (v) async {
+                              await ref
+                                  .read(notificationCaptureServiceProvider)
+                                  .setCaptureIncomeEnabled(v);
+                              ref.invalidate(notificationCaptureStatusProvider);
                             },
                           ),
-                          if (notifStatus?.isActive == true) ...[
-                            const Divider(height: 1),
-                            SwitchListTile(
-                              dense: true,
-                              title: const Text(
-                                'Tangkap juga notifikasi dana masuk',
-                              ),
-                              subtitle: const Text(
-                                'Transfer masuk & top up ikut masuk antrean review sebagai pemasukan',
-                              ),
-                              value: notifStatus?.captureIncome ?? true,
-                              onChanged: (v) async {
-                                await ref
-                                    .read(notificationCaptureServiceProvider)
-                                    .setCaptureIncomeEnabled(v);
-                                ref.invalidate(
-                                  notificationCaptureStatusProvider,
-                                );
-                              },
-                            ),
-                          ],
-                          if (notifStatus?.enabledInApp == true &&
-                              !(notifStatus?.osPermissionGranted ?? false))
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text(
-                                    'Jika muncul "Restricted setting" (Android 13+/Xiaomi): buka Info Aplikasi dulu → ketuk titik 3 (⋮) kanan atas atau gulir paling bawah → aktifkan "Izinkan setelan terbatas / Allow restricted settings", baru aktifkan Akses Notifikasi.',
-                                    style: tt.bodySmall?.copyWith(
-                                      color: cs.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  OutlinedButton.icon(
-                                    onPressed: () async {
-                                      await ref
-                                          .read(
-                                            notificationCaptureServiceProvider,
-                                          )
-                                          .openAppInfoSettings();
-                                    },
-                                    icon: const Icon(
-                                      Icons.admin_panel_settings_outlined,
-                                      size: 18,
-                                    ),
-                                    label: const Text(
-                                      '1. Buka Info Aplikasi (Izinkan Setelan Terbatas)',
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  FilledButton.tonalIcon(
-                                    onPressed: () async {
-                                      await ref
-                                          .read(
-                                            notificationCaptureServiceProvider,
-                                          )
-                                          .openOsListenerSettings();
-                                      ref.invalidate(
-                                        notificationCaptureStatusProvider,
-                                      );
-                                    },
-                                    icon: const Icon(
-                                      Icons.settings_applications_outlined,
-                                      size: 18,
-                                    ),
-                                    label: const Text(
-                                      '2. Buka Izin Akses Notifikasi Android',
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
                         ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-
-                  // Status Koneksi Gmail
-                  Card(
-                    color: _connected
-                        ? cs.primaryContainer.withValues(alpha: 0.35)
-                        : null,
-                    child: ListTile(
-                      leading: Icon(
-                        _connected
-                            ? Icons.mark_email_read_rounded
-                            : Icons.mail_outline_rounded,
-                        color: _connected ? cs.primary : cs.onSurfaceVariant,
-                      ),
-                      title: Text(
-                        _connected
-                            ? 'Gmail Terhubung'
-                            : 'Hubungkan Gmail (IMAP + App Password)',
-                      ),
-                      subtitle: Text(
-                        _connected
-                            ? '${_emailCtrl.text} • Mode read-only (tidak menandai email terbaca)'
-                            : 'Otomatis mendeteksi email transaksi QRIS Mandiri, BCA, BRI, GoPay, DANA, dll.',
-                      ),
-                      trailing: _connected
-                          ? FilledButton.tonal(
-                              onPressed: _syncing ? null : _syncNow,
-                              child: const Text('Sinkron'),
-                            )
-                          : null,
-                    ),
-                  ),
-
-                  // Batas Tanggal Sinkron Email (selalu mudah diakses)
-                  const SizedBox(height: 10),
-                  Card(
-                    child: ListTile(
-                      leading: Icon(
-                        Icons.event_busy_rounded,
-                        color: _ignoreOnOrBeforeDayKey != null
-                            ? cs.primary
-                            : cs.onSurfaceVariant,
-                      ),
-                      title: const Text('Batas Tanggal Sinkron'),
-                      subtitle: Text(
-                        _ignoreOnOrBeforeDayKey != null
-                            ? 'Abaikan transaksi pada ${AppDateUtils.formatShortDate(AppDateUtils.fromDayKey(_ignoreOnOrBeforeDayKey!))} & sebelumnya (hanya setelahnya yang diperiksa)'
-                            : 'Belum diatur — semua email dalam rentang $_lookbackDays hari terakhir diperiksa',
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_ignoreOnOrBeforeDayKey != null)
-                            IconButton(
-                              tooltip: 'Hapus batas tanggal',
-                              icon: const Icon(Icons.close_rounded, size: 20),
-                              onPressed: _clearIgnoreCutoffDate,
-                            ),
-                          TextButton(
-                            onPressed: _pickIgnoreCutoffDate,
-                            child: Text(
-                              _ignoreOnOrBeforeDayKey != null
-                                  ? 'Ubah'
-                                  : 'Pilih',
+                        if (notifStatus?.enabledInApp == true &&
+                            !(notifStatus?.osPermissionGranted ?? false))
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                NeobankCard(
+                                  color: AppColors.surfaceSubtle(context),
+                                  padding: const EdgeInsets.all(12),
+                                  radius: 12,
+                                  child: Text(
+                                    'Jika muncul "Restricted setting" (Android 13+/Xiaomi): buka Info Aplikasi dulu → ketuk titik 3 (⋮) kanan atas atau gulir paling bawah → aktifkan "Izinkan setelan terbatas / Allow restricted settings", baru aktifkan Akses Notifikasi.',
+                                    style: tt.bodySmall?.copyWith(color: muted),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                OutlinedButton.icon(
+                                  onPressed: () async {
+                                    await ref
+                                        .read(
+                                          notificationCaptureServiceProvider,
+                                        )
+                                        .openAppInfoSettings();
+                                  },
+                                  icon: const Icon(
+                                    Icons.admin_panel_settings_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text(
+                                    '1. Buka Info Aplikasi (Setelan Terbatas)',
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                FilledButton.tonalIcon(
+                                  onPressed: () async {
+                                    await ref
+                                        .read(
+                                          notificationCaptureServiceProvider,
+                                        )
+                                        .openOsListenerSettings();
+                                    ref.invalidate(
+                                      notificationCaptureStatusProvider,
+                                    );
+                                  },
+                                  icon: const Icon(
+                                    Icons.settings_applications_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text(
+                                    '2. Buka Izin Akses Notifikasi Android',
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
-                      onTap: _pickIgnoreCutoffDate,
+                      ],
                     ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Status Koneksi Gmail & Batas Tanggal
+                  NeobankGroupedCard(
+                    children: [
+                      ListTile(
+                        leading: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: _connected
+                                ? AppColors.accentSoft(context)
+                                : AppColors.surfaceSubtle(context),
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(
+                            _connected
+                                ? Icons.mark_email_read_outlined
+                                : Icons.mail_outline_rounded,
+                            size: 19,
+                            color: _connected ? accent : muted,
+                          ),
+                        ),
+                        title: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                _connected
+                                    ? 'Gmail Terhubung'
+                                    : 'Hubungkan Gmail (IMAP)',
+                              ),
+                            ),
+                            if (_connected) ...[
+                              const SizedBox(width: 8),
+                              const NeobankStatusPill(
+                                label: 'Aktif',
+                                showDot: true,
+                              ),
+                            ],
+                          ],
+                        ),
+                        subtitle: Text(
+                          _connected ? '${_emailCtrl.text} • Mode read-only' : 'Deteksi email QRIS Mandiri, BCA, BRI, GoPay, DANA, dll.',
+                        ),
+                        trailing: _connected
+                            ? FilledButton.tonal(
+                                onPressed: _syncing ? null : _syncNow,
+                                child: const Text('Sinkron'),
+                              )
+                            : null,
+                      ),
+                      ListTile(
+                        leading: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: _ignoreOnOrBeforeDayKey != null
+                                ? AppColors.accentSoft(context)
+                                : AppColors.surfaceSubtle(context),
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(
+                            Icons.event_busy_rounded,
+                            size: 19,
+                            color: _ignoreOnOrBeforeDayKey != null
+                                ? accent
+                                : muted,
+                          ),
+                        ),
+                        title: const Text('Batas Tanggal Sinkron'),
+                        subtitle: Text(
+                          _ignoreOnOrBeforeDayKey != null
+                              ? 'Abaikan transaksi pada ${AppDateUtils.formatShortDate(AppDateUtils.fromDayKey(_ignoreOnOrBeforeDayKey!))} & sebelumnya'
+                              : 'Semua email dalam $_lookbackDays hari terakhir diperiksa',
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_ignoreOnOrBeforeDayKey != null)
+                              IconButton(
+                                tooltip: 'Hapus batas tanggal',
+                                icon: const Icon(Icons.close_rounded, size: 19),
+                                onPressed: _clearIgnoreCutoffDate,
+                              ),
+                            TextButton(
+                              onPressed: _pickIgnoreCutoffDate,
+                              child: Text(
+                                _ignoreOnOrBeforeDayKey != null
+                                    ? 'Ubah'
+                                    : 'Pilih',
+                              ),
+                            ),
+                          ],
+                        ),
+                        onTap: _pickIgnoreCutoffDate,
+                      ),
+                    ],
                   ),
 
                   // Form Setup & Pengaturan Gmail
                   if (_showSetupForm) ...[
-                    const SizedBox(height: 12),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Cara Buat App Password Google (1 Menit)',
-                              style: tt.titleSmall?.copyWith(color: cs.primary),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
+                    const SizedBox(height: 14),
+                    NeobankCard(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Cara Buat App Password Google (1 Menit)',
+                            style: tt.titleSmall?.copyWith(color: accent),
+                          ),
+                          const SizedBox(height: 8),
+                          NeobankCard(
+                            color: AppColors.surfaceSubtle(context),
+                            padding: const EdgeInsets.all(12),
+                            radius: 14,
+                            child: Text(
                               '1. Aktifkan Verifikasi 2 Langkah di myaccount.google.com/security\n'
                               '2. Cari menu "Sandi Aplikasi / App Passwords" lalu buat nama "Sakuin"\n'
-                              '3. Salin 16 huruf sandi yang muncul dan tempel di bawah (disimpan terenkripsi lokal di HP-mu)',
-                              style: tt.bodySmall?.copyWith(
-                                color: cs.onSurfaceVariant,
+                              '3. Salin 16 huruf sandi dan tempel di bawah (tersimpan terenkripsi lokal di HP-mu)',
+                              style: tt.bodySmall?.copyWith(color: muted),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          TextField(
+                            controller: _emailCtrl,
+                            keyboardType: TextInputType.emailAddress,
+                            decoration: const InputDecoration(
+                              labelText: 'Alamat Email Gmail',
+                              hintText: 'nama@gmail.com',
+                              prefixIcon: Icon(Icons.alternate_email_rounded),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _appPassCtrl,
+                            obscureText: _obscurePass,
+                            decoration: InputDecoration(
+                              labelText: 'App Password (16 huruf)',
+                              hintText: 'xxxx xxxx xxxx xxxx',
+                              prefixIcon: const Icon(Icons.key_rounded),
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  _obscurePass
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                ),
+                                onPressed: () => setState(
+                                  () => _obscurePass = !_obscurePass,
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 14),
-                            TextField(
-                              controller: _emailCtrl,
-                              keyboardType: TextInputType.emailAddress,
+                          ),
+                          const SizedBox(height: 12),
+                          if (wallets.isNotEmpty) ...[
+                            DropdownButtonFormField<int?>(
+                              initialValue:
+                                  wallets.any(
+                                    (w) => w.wallet.id == _defaultWalletId,
+                                  )
+                                  ? _defaultWalletId
+                                  : null,
                               decoration: const InputDecoration(
-                                labelText: 'Alamat Email Gmail',
-                                hintText: 'nama@gmail.com',
-                                prefixIcon: Icon(Icons.alternate_email_rounded),
+                                labelText: 'Dompet cadangan (jika nama bank tak cocok)',
                               ),
-                            ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: _appPassCtrl,
-                              obscureText: _obscurePass,
-                              decoration: InputDecoration(
-                                labelText: 'App Password (16 huruf)',
-                                hintText: 'xxxx xxxx xxxx xxxx',
-                                prefixIcon: const Icon(Icons.key_rounded),
-                                suffixIcon: IconButton(
-                                  icon: Icon(
-                                    _obscurePass
-                                        ? Icons.visibility_outlined
-                                        : Icons.visibility_off_outlined,
+                              items: [
+                                const DropdownMenuItem<int?>(
+                                  value: null,
+                                  child: Text('Otomatis (dompet pertama)'),
+                                ),
+                                for (final wb in wallets)
+                                  DropdownMenuItem<int?>(
+                                    value: wb.wallet.id,
+                                    child: Text(wb.wallet.name),
                                   ),
-                                  onPressed: () => setState(
-                                    () => _obscurePass = !_obscurePass,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            if (wallets.isNotEmpty) ...[
-                              DropdownButtonFormField<int?>(
-                                initialValue:
-                                    wallets.any(
-                                      (w) => w.wallet.id == _defaultWalletId,
-                                    )
-                                    ? _defaultWalletId
-                                    : null,
-                                decoration: const InputDecoration(
-                                  labelText: 'Dompet cadangan (jika nama bank tak cocok)',
-                                ),
-                                items: [
-                                  const DropdownMenuItem<int?>(
-                                    value: null,
-                                    child: Text('Otomatis (dompet pertama)'),
-                                  ),
-                                  for (final wb in wallets)
-                                    DropdownMenuItem<int?>(
-                                      value: wb.wallet.id,
-                                      child: Text(wb.wallet.name),
-                                    ),
-                                ],
-                                onChanged: (v) {
-                                  setState(() => _defaultWalletId = v);
-                                  if (_connected) _savePreferencesOnly();
-                                },
-                              ),
-                              const SizedBox(height: 10),
-                            ],
-                            DropdownButtonFormField<int>(
-                              initialValue: _lookbackDays,
-                              decoration: const InputDecoration(
-                                labelText: 'Rentang scan email',
-                              ),
-                              items: const [
-                                DropdownMenuItem(
-                                  value: 7,
-                                  child: Text('7 hari terakhir'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 14,
-                                  child: Text('14 hari terakhir'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 30,
-                                  child: Text('30 hari terakhir'),
-                                ),
                               ],
                               onChanged: (v) {
-                                if (v != null) {
-                                  setState(() => _lookbackDays = v);
-                                  if (_connected) _savePreferencesOnly();
-                                }
-                              },
-                            ),
-                            const SizedBox(height: 6),
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: const Text(
-                                'Sinkron otomatis saat aplikasi dibuka',
-                              ),
-                              value: _autoSyncOnOpen,
-                              onChanged: (v) {
-                                setState(() => _autoSyncOnOpen = v);
-                                if (_connected) _savePreferencesOnly();
-                              },
-                            ),
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: const Text(
-                                'Langsung simpan tanpa antrean review',
-                              ),
-                              subtitle: const Text(
-                                'Jika mati (disarankan), transaksi QRIS masuk antrean Review agar bisa langsung dipecah itemnya',
-                              ),
-                              value: _autoSaveWithoutReview,
-                              onChanged: (v) {
-                                setState(() => _autoSaveWithoutReview = v);
+                                setState(() => _defaultWalletId = v);
                                 if (_connected) _savePreferencesOnly();
                               },
                             ),
                             const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                if (_connected) ...[
-                                  OutlinedButton(
-                                    onPressed: () async {
-                                      await ref
-                                          .read(qrisSyncServiceProvider)
-                                          .disconnect();
-                                      if (!mounted) return;
-                                      setState(() {
-                                        _connected = false;
-                                        _appPassCtrl.clear();
-                                      });
-                                    },
-                                    child: const Text('Putuskan'),
-                                  ),
-                                  const SizedBox(width: 10),
-                                ],
-                                Expanded(
-                                  child: FilledButton.icon(
-                                    onPressed: _testingOrSaving
-                                        ? null
-                                        : _connectAndTest,
-                                    icon: _testingOrSaving
-                                        ? const SizedBox(
-                                            width: 18,
-                                            height: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          )
-                                        : const Icon(Icons.link_rounded),
-                                    label: Text(
-                                      _connected
-                                          ? 'Simpan & Tes Koneksi'
-                                          : 'Tes & Hubungkan Gmail',
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
                           ],
-                        ),
+                          DropdownButtonFormField<int>(
+                            initialValue: _lookbackDays,
+                            decoration: const InputDecoration(
+                              labelText: 'Rentang scan email',
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: 7,
+                                child: Text('7 hari terakhir'),
+                              ),
+                              DropdownMenuItem(
+                                value: 14,
+                                child: Text('14 hari terakhir'),
+                              ),
+                              DropdownMenuItem(
+                                value: 30,
+                                child: Text('30 hari terakhir'),
+                              ),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() => _lookbackDays = v);
+                                if (_connected) _savePreferencesOnly();
+                              }
+                            },
+                          ),
+                          const SizedBox(height: 8),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text(
+                              'Sinkron otomatis saat aplikasi dibuka',
+                            ),
+                            value: _autoSyncOnOpen,
+                            onChanged: (v) {
+                              setState(() => _autoSyncOnOpen = v);
+                              if (_connected) _savePreferencesOnly();
+                            },
+                          ),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text(
+                              'Langsung simpan tanpa antrean review',
+                            ),
+                            subtitle: const Text(
+                              'Jika mati (disarankan), transaksi QRIS masuk antrean Review agar bisa langsung dipecah itemnya',
+                            ),
+                            value: _autoSaveWithoutReview,
+                            onChanged: (v) {
+                              setState(() => _autoSaveWithoutReview = v);
+                              if (_connected) _savePreferencesOnly();
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
+                              if (_connected) ...[
+                                OutlinedButton(
+                                  onPressed: () async {
+                                    await ref
+                                        .read(qrisSyncServiceProvider)
+                                        .disconnect();
+                                    if (!mounted) return;
+                                    setState(() {
+                                      _connected = false;
+                                      _appPassCtrl.clear();
+                                    });
+                                  },
+                                  child: const Text('Putuskan'),
+                                ),
+                                const SizedBox(width: 10),
+                              ],
+                              Expanded(
+                                child: FilledButton.icon(
+                                  onPressed: _testingOrSaving
+                                      ? null
+                                      : _connectAndTest,
+                                  icon: _testingOrSaving
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Icons.link_rounded),
+                                  label: Text(
+                                    _connected
+                                        ? 'Simpan & Tes Koneksi'
+                                        : 'Tes & Hubungkan Gmail',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                   ],
 
                   // Daftar Antrean Review QRIS
-                  const SizedBox(height: 18),
                   draftsAsync.when(
-                    loading: () =>
-                        const Center(child: CircularProgressIndicator()),
-                    error: (e, _) => Text('Gagal memuat antrean: $e'),
+                    loading: () => const Padding(
+                      padding: EdgeInsets.only(top: 32),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                    error: (e, _) => Padding(
+                      padding: const EdgeInsets.only(top: 24),
+                      child: Text('Gagal memuat antrean: $e'),
+                    ),
                     data: (drafts) {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Antrean Review QRIS (${drafts.length})',
-                            style: tt.titleMedium,
+                          NeobankSectionHeader(
+                            title: 'Antrean Review',
+                            trailing: NeobankStatusPill(
+                              label: '${drafts.length} transaksi',
+                              showDot: drafts.isNotEmpty,
+                              color: drafts.isNotEmpty ? accent : muted,
+                              backgroundColor: drafts.isNotEmpty
+                                  ? null
+                                  : AppColors.surfaceSubtle(context),
+                            ),
                           ),
-                          const SizedBox(height: 8),
                           if (drafts.isEmpty)
-                            Card(
-                              child: Padding(
-                                padding: const EdgeInsets.all(24),
-                                child: Center(
-                                  child: Text(
-                                    _connected
-                                        ? 'Semua transaksi QRIS sudah diproses. Tarik ke bawah atau ketuk ikon Sinkron untuk mengecek email terbaru.'
-                                        : 'Hubungkan Gmail di atas agar email transaksi QRIS otomatis muncul di sini.',
-                                    style: tt.bodyMedium?.copyWith(
-                                      color: cs.onSurfaceVariant,
+                            NeobankCard(
+                              padding: const EdgeInsets.all(28),
+                              child: Column(
+                                children: [
+                                  Container(
+                                    width: 48,
+                                    height: 48,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.surfaceSubtle(context),
+                                      borderRadius: BorderRadius.circular(14),
                                     ),
+                                    alignment: Alignment.center,
+                                    child: Icon(
+                                      Icons.inbox_outlined,
+                                      size: 24,
+                                      color: muted,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    _connected || notifActive
+                                        ? 'Antrean review bersih'
+                                        : 'Belum ada sumber aktif',
+                                    style: tt.titleSmall,
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    _connected || notifActive
+                                        ? 'Tarik ke bawah atau ketuk ikon Sinkron untuk memeriksa transaksi terbaru.'
+                                        : 'Aktifkan Notifikasi HP atau hubungkan Gmail di atas agar transaksi otomatis muncul di sini.',
+                                    style: tt.bodySmall?.copyWith(color: muted),
                                     textAlign: TextAlign.center,
                                   ),
-                                ),
+                                ],
                               ),
                             )
                           else
@@ -1632,351 +1775,305 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
                                     }
                                   }
 
-                                  return Padding(
-                                    padding: const EdgeInsets.only(bottom: 10),
-                                    child: Card(
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(14),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
+                                  return NeobankCard(
+                                    margin: const EdgeInsets.only(bottom: 12),
+                                    padding: const EdgeInsets.all(16),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
                                           children: [
-                                            Row(
+                                            NeobankStatusPill(
+                                              label: isIncome
+                                                  ? '${draft.bankName} • Masuk'
+                                                  : draft.bankName,
+                                              color: isIncome
+                                                  ? AppColors.income(ctx)
+                                                  : AppColors.transfer(ctx),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                AppDateUtils.formatDayDate(
+                                                  DateTime.fromMillisecondsSinceEpoch(
+                                                    draft.occurredAt,
+                                                  ).toLocal(),
+                                                ),
+                                                style: tt.bodySmall?.copyWith(
+                                                  color: muted,
+                                                ),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            AmountText(
+                                              amount: draft.amount,
+                                              type: isIncome
+                                                  ? 'income'
+                                                  : 'expense',
+                                              signed: isIncome,
+                                              style: tt.titleMedium,
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 10),
+                                        Text(
+                                          draft.merchantName,
+                                          style: tt.titleMedium,
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          draft.subject,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: tt.bodySmall?.copyWith(
+                                            color: muted,
+                                          ),
+                                        ),
+                                        if (matchedTemplate != null) ...[
+                                          const SizedBox(height: 10),
+                                          NeobankCard(
+                                            color: AppColors.transferContainer(
+                                              ctx,
+                                            ),
+                                            borderColor: AppColors.transfer(ctx)
+                                                .withValues(alpha: 0.25),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 9,
+                                            ),
+                                            radius: 12,
+                                            onTap: () => _applyTemplateToDraft(
+                                              draft,
+                                              wallets,
+                                              preselectedTemplate:
+                                                  matchedTemplate,
+                                            ),
+                                            child: Row(
                                               children: [
-                                                Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 8,
-                                                        vertical: 3,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color: isIncome
-                                                        ? cs.secondaryContainer
-                                                        : cs.primaryContainer,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          8,
-                                                        ),
-                                                  ),
-                                                  child: Text(
-                                                    isIncome
-                                                        ? '${draft.bankName} • Masuk'
-                                                        : draft.bankName,
-                                                    style: tt.labelSmall?.copyWith(
-                                                      color: isIncome
-                                                          ? cs.onSecondaryContainer
-                                                          : cs.onPrimaryContainer,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                    ),
+                                                Icon(
+                                                  Icons.layers_outlined,
+                                                  size: 16,
+                                                  color: AppColors.transfer(
+                                                    ctx,
                                                   ),
                                                 ),
                                                 const SizedBox(width: 8),
                                                 Expanded(
                                                   child: Text(
-                                                    AppDateUtils.formatDayDate(
-                                                      DateTime.fromMillisecondsSinceEpoch(
-                                                        draft.occurredAt,
-                                                      ).toLocal(),
-                                                    ),
-                                                    style: tt.bodySmall
+                                                    'Cocok Paket: ${matchedTemplate.template.name} (${matchedTemplate.items.length} item • ${CurrencyFormatter.format(matchedTemplate.totalAmount)})',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: tt.labelSmall
                                                         ?.copyWith(
-                                                          color: cs
-                                                              .onSurfaceVariant,
+                                                          color:
+                                                              AppColors.transfer(
+                                                                ctx,
+                                                              ),
+                                                          fontWeight:
+                                                              FontWeight.w600,
                                                         ),
                                                   ),
                                                 ),
-                                                AmountText(
-                                                  amount: draft.amount,
-                                                  type: isIncome
-                                                      ? 'income'
-                                                      : 'expense',
-                                                  signed: isIncome,
-                                                  style: tt.titleMedium
-                                                      ?.copyWith(
-                                                        fontWeight:
-                                                            FontWeight.w800,
-                                                      ),
+                                                Icon(
+                                                  Icons.chevron_right_rounded,
+                                                  size: 16,
+                                                  color: AppColors.transfer(
+                                                    ctx,
+                                                  ),
                                                 ),
                                               ],
                                             ),
-                                            const SizedBox(height: 8),
-                                            Text(
-                                              draft.merchantName,
-                                              style: tt.titleMedium,
+                                          ),
+                                        ],
+                                        if (hintLabel != null) ...[
+                                          const SizedBox(height: 8),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 8,
                                             ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              draft.subject,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: tt.bodySmall?.copyWith(
-                                                color: cs.onSurfaceVariant,
+                                            decoration: BoxDecoration(
+                                              color: AppColors.accentSoft(ctx),
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Icon(
+                                                  Icons.bolt_rounded,
+                                                  size: 15,
+                                                  color: accent,
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Expanded(
+                                                  child: Text(
+                                                    'Riwayat merchant: $hintLabel',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: tt.labelSmall
+                                                        ?.copyWith(
+                                                          color: accent,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                        const SizedBox(height: 14),
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 8,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            TextButton(
+                                              onPressed: () => ref
+                                                  .read(qrisSyncServiceProvider)
+                                                  .dismissDraft(draft.id),
+                                              child: Text(
+                                                'Abaikan',
+                                                style: TextStyle(color: muted),
                                               ),
                                             ),
-                                            if (matchedTemplate != null) ...[
-                                              const SizedBox(height: 8),
-                                              InkWell(
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                                onTap: () =>
-                                                    _applyTemplateToDraft(
+                                            if (isIncome) ...[
+                                              OutlinedButton.icon(
+                                                onPressed: () =>
+                                                    _settleDebtFromDraft(
                                                       draft,
                                                       wallets,
-                                                      preselectedTemplate:
-                                                          matchedTemplate,
                                                     ),
-                                                child: Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 7,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color: cs.secondaryContainer
-                                                        .withValues(
-                                                          alpha: 0.55,
-                                                        ),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          10,
-                                                        ),
-                                                  ),
-                                                  child: Row(
-                                                    children: [
-                                                      Icon(
-                                                        Icons.layers_rounded,
-                                                        size: 15,
-                                                        color: cs
-                                                            .onSecondaryContainer,
-                                                      ),
-                                                      const SizedBox(width: 6),
-                                                      Expanded(
-                                                        child: Text(
-                                                          'Cocok Paket: ${matchedTemplate.template.name} (${matchedTemplate.items.length} item • ${CurrencyFormatter.format(matchedTemplate.totalAmount)})',
-                                                          maxLines: 1,
-                                                          overflow: TextOverflow
-                                                              .ellipsis,
-                                                          style: tt.labelSmall
-                                                              ?.copyWith(
-                                                                color: cs
-                                                                    .onSecondaryContainer,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w700,
-                                                              ),
-                                                        ),
-                                                      ),
-                                                      Icon(
-                                                        Icons
-                                                            .chevron_right_rounded,
-                                                        size: 16,
-                                                        color: cs
-                                                            .onSecondaryContainer,
-                                                      ),
-                                                    ],
-                                                  ),
+                                                icon: const Icon(
+                                                  Icons.handshake_outlined,
+                                                  size: 16,
+                                                ),
+                                                label: const Text(
+                                                  'Lunasin Piutang',
                                                 ),
                                               ),
-                                            ],
-                                            if (hintLabel != null) ...[
-                                              const SizedBox(height: 8),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 10,
-                                                      vertical: 6,
+                                              OutlinedButton.icon(
+                                                onPressed: () =>
+                                                    _recordDraftToTrustFund(
+                                                      draft,
+                                                      wallets,
                                                     ),
-                                                decoration: BoxDecoration(
-                                                  color: cs.primaryContainer
-                                                      .withValues(alpha: 0.35),
-                                                  borderRadius:
-                                                      BorderRadius.circular(10),
+                                                icon: const Icon(
+                                                  Icons
+                                                      .account_balance_outlined,
+                                                  size: 16,
                                                 ),
-                                                child: Row(
-                                                  children: [
-                                                    Icon(
-                                                      Icons
-                                                          .auto_awesome_rounded,
-                                                      size: 14,
-                                                      color: cs.primary,
-                                                    ),
-                                                    const SizedBox(width: 6),
-                                                    Expanded(
-                                                      child: Text(
-                                                        'Tebakan otomatis: $hintLabel',
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: tt.labelSmall
-                                                            ?.copyWith(
-                                                              color: cs.primary,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w600,
-                                                            ),
-                                                      ),
-                                                    ),
-                                                  ],
+                                                label: const Text(
+                                                  'Masuk Titipan',
                                                 ),
                                               ),
-                                            ],
-                                            const SizedBox(height: 12),
-                                            Wrap(
-                                              spacing: 8,
-                                              runSpacing: 6,
-                                              crossAxisAlignment:
-                                                  WrapCrossAlignment.center,
-                                              children: [
-                                                TextButton(
-                                                  onPressed: () => ref
-                                                      .read(
-                                                        qrisSyncServiceProvider,
-                                                      )
-                                                      .dismissDraft(draft.id),
-                                                  child: const Text('Abaikan'),
-                                                ),
-                                                if (isIncome) ...[
-                                                  OutlinedButton.icon(
-                                                    onPressed: () =>
-                                                        _settleDebtFromDraft(
-                                                          draft,
-                                                          wallets,
-                                                        ),
-                                                    icon: const Icon(
-                                                      Icons.handshake_outlined,
-                                                      size: 16,
-                                                    ),
-                                                    label: const Text(
-                                                      'Lunasin Piutang',
-                                                    ),
-                                                  ),
-                                                  OutlinedButton.icon(
-                                                    onPressed: () =>
-                                                        _recordDraftToTrustFund(
-                                                          draft,
-                                                          wallets,
-                                                        ),
-                                                    icon: const Icon(
-                                                      Icons.card_travel_rounded,
-                                                      size: 16,
-                                                    ),
-                                                    label: const Text(
-                                                      'Masuk Titipan',
-                                                    ),
-                                                  ),
-                                                  if (hasTemplatesOfType)
-                                                    OutlinedButton.icon(
-                                                      onPressed: () =>
-                                                          _applyTemplateToDraft(
-                                                            draft,
-                                                            wallets,
-                                                          ),
-                                                      icon: const Icon(
-                                                        Icons.layers_outlined,
-                                                        size: 16,
-                                                      ),
-                                                      label: const Text(
-                                                        'Pakai Paket',
-                                                      ),
-                                                    ),
-                                                ],
-                                                if (!isIncome) ...[
-                                                  OutlinedButton.icon(
-                                                    onPressed: () =>
-                                                        _recordDraftToTrustFund(
-                                                          draft,
-                                                          wallets,
-                                                        ),
-                                                    icon: const Icon(
-                                                      Icons.card_travel_rounded,
-                                                      size: 16,
-                                                    ),
-                                                    label: const Text(
-                                                      'Pakai Titipan',
-                                                    ),
-                                                  ),
-                                                  OutlinedButton.icon(
-                                                    onPressed: () =>
-                                                        _splitDraft(
-                                                          draft,
-                                                          wallets,
-                                                        ),
-                                                    icon: const Icon(
-                                                      Icons.call_split_rounded,
-                                                      size: 16,
-                                                    ),
-                                                    label: const Text(
-                                                      'Pecah Item',
-                                                    ),
-                                                  ),
-                                                  if (hasTemplatesOfType)
-                                                    OutlinedButton.icon(
-                                                      onPressed: () =>
-                                                          _applyTemplateToDraft(
-                                                            draft,
-                                                            wallets,
-                                                          ),
-                                                      icon: const Icon(
-                                                        Icons.layers_outlined,
-                                                        size: 16,
-                                                      ),
-                                                      label: const Text(
-                                                        'Pakai Paket',
-                                                      ),
-                                                    ),
-                                                  OutlinedButton.icon(
-                                                    onPressed: () =>
-                                                        _splitBillDraft(
-                                                          draft,
-                                                          wallets,
-                                                        ),
-                                                    icon: const Icon(
-                                                      Icons.groups_rounded,
-                                                      size: 16,
-                                                    ),
-                                                    label: const Text(
-                                                      'Split Bill',
-                                                    ),
-                                                  ),
-                                                ],
-                                                if (mem != null)
-                                                  FilledButton.tonalIcon(
-                                                    onPressed: () =>
-                                                        _quickConfirmWithMemory(
-                                                          draft,
-                                                          mem,
-                                                          wallets,
-                                                          allPockets,
-                                                        ),
-                                                    icon: const Icon(
-                                                      Icons.bolt_rounded,
-                                                      size: 16,
-                                                    ),
-                                                    label: const Text(
-                                                      'Simpan Cepat',
-                                                    ),
-                                                  ),
-                                                FilledButton(
+                                              if (hasTemplatesOfType)
+                                                OutlinedButton.icon(
                                                   onPressed: () =>
-                                                      _confirmSingleDialog(
+                                                      _applyTemplateToDraft(
                                                         draft,
                                                         wallets,
-                                                        allPockets,
-                                                        typeCats,
-                                                        mem,
                                                       ),
-                                                  child: Text(
-                                                    mem != null
-                                                        ? 'Edit'
-                                                        : 'Simpan',
+                                                  icon: const Icon(
+                                                    Icons.layers_outlined,
+                                                    size: 16,
+                                                  ),
+                                                  label: const Text(
+                                                    'Pakai Paket',
                                                   ),
                                                 ),
-                                              ],
+                                            ],
+                                            if (!isIncome) ...[
+                                              OutlinedButton.icon(
+                                                onPressed: () =>
+                                                    _recordDraftToTrustFund(
+                                                      draft,
+                                                      wallets,
+                                                    ),
+                                                icon: const Icon(
+                                                  Icons
+                                                      .account_balance_outlined,
+                                                  size: 16,
+                                                ),
+                                                label: const Text(
+                                                  'Pakai Titipan',
+                                                ),
+                                              ),
+                                              OutlinedButton.icon(
+                                                onPressed: () =>
+                                                    _splitDraft(draft, wallets),
+                                                icon: const Icon(
+                                                  Icons.call_split_rounded,
+                                                  size: 16,
+                                                ),
+                                                label: const Text('Pecah Item'),
+                                              ),
+                                              if (hasTemplatesOfType)
+                                                OutlinedButton.icon(
+                                                  onPressed: () =>
+                                                      _applyTemplateToDraft(
+                                                        draft,
+                                                        wallets,
+                                                      ),
+                                                  icon: const Icon(
+                                                    Icons.layers_outlined,
+                                                    size: 16,
+                                                  ),
+                                                  label: const Text(
+                                                    'Pakai Paket',
+                                                  ),
+                                                ),
+                                              OutlinedButton.icon(
+                                                onPressed: () =>
+                                                    _splitBillDraft(
+                                                      draft,
+                                                      wallets,
+                                                    ),
+                                                icon: const Icon(
+                                                  Icons.groups_outlined,
+                                                  size: 16,
+                                                ),
+                                                label: const Text('Split Bill'),
+                                              ),
+                                            ],
+                                            if (mem != null)
+                                              FilledButton.tonalIcon(
+                                                onPressed: () =>
+                                                    _quickConfirmWithMemory(
+                                                      draft,
+                                                      mem,
+                                                      wallets,
+                                                      allPockets,
+                                                    ),
+                                                icon: const Icon(
+                                                  Icons.bolt_rounded,
+                                                  size: 16,
+                                                ),
+                                                label: const Text(
+                                                  'Simpan Cepat',
+                                                ),
+                                              ),
+                                            FilledButton(
+                                              onPressed: () =>
+                                                  _confirmSingleDialog(
+                                                    draft,
+                                                    wallets,
+                                                    allPockets,
+                                                    typeCats,
+                                                    mem,
+                                                  ),
+                                              child: Text(
+                                                mem != null ? 'Edit' : 'Simpan',
+                                              ),
                                             ),
                                           ],
                                         ),
-                                      ),
+                                      ],
                                     ),
                                   );
                                 },

@@ -9,6 +9,7 @@ import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/attachment_picker_card.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/core/widgets/nominal_shortcut_bar.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
@@ -110,7 +111,7 @@ class _BatchSettleDebtSheetState extends ConsumerState<_BatchSettleDebtSheet> {
                 'Sisa hutang: ${CurrencyFormatter.format(item.remaining)}',
                 style: Theme.of(ctx).textTheme.bodySmall,
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: ctrl,
                 autofocus: true,
@@ -166,24 +167,26 @@ class _BatchSettleDebtSheetState extends ConsumerState<_BatchSettleDebtSheet> {
       useSafeArea: true,
       builder: (ctx) => ListView(
         shrinkWrap: true,
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
-          Text(
-            'Kategori untuk "${item.debt.note.isNotEmpty ? item.debt.note : item.person.name}"',
-            style: Theme.of(ctx).textTheme.titleMedium,
+          NeobankSheetHeader(
+            title:
+                'Kategori untuk "${item.debt.note.isNotEmpty ? item.debt.note : item.person.name}"',
+            padding: const EdgeInsets.fromLTRB(4, 4, 0, 12),
           ),
-          const SizedBox(height: 8),
-          for (final c in categories)
-            ListTile(
-              title: Text(c.name),
-              trailing: c.id == current
-                  ? Icon(
-                      Icons.check_rounded,
-                      color: Theme.of(ctx).colorScheme.primary,
-                    )
-                  : null,
-              onTap: () => Navigator.pop(ctx, c.id),
-            ),
+          NeobankGroupedCard(
+            radius: 16,
+            children: [
+              for (final c in categories)
+                ListTile(
+                  title: Text(c.name),
+                  trailing: c.id == current
+                      ? Icon(Icons.check_rounded, color: AppColors.accent(ctx))
+                      : null,
+                  onTap: () => Navigator.pop(ctx, c.id),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -255,7 +258,7 @@ class _BatchSettleDebtSheetState extends ConsumerState<_BatchSettleDebtSheet> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Berhasil melunasi ${selected.length} catatan (${CurrencyFormatter.format(total)}) sekaligus!',
+              'Berhasil melunasi ${selected.length} catatan (${CurrencyFormatter.format(total)}) sekaligus',
             ),
           ),
         );
@@ -275,7 +278,6 @@ class _BatchSettleDebtSheetState extends ConsumerState<_BatchSettleDebtSheet> {
         ref.watch(expenseCategoriesProvider).valueOrNull ?? const [];
     final haptics = ref.watch(settingsProvider).hapticsEnabled;
 
-    // Inisialisasi dompet & kategori default sekali
     if (_walletId == null && wallets.isNotEmpty) {
       _walletId = wallets.first.wallet.id;
     }
@@ -297,7 +299,6 @@ class _BatchSettleDebtSheetState extends ConsumerState<_BatchSettleDebtSheet> {
         )
         .toList();
 
-    // Daftar orang unik yang punya hutang aktif pada arah terpilih
     final peopleMap = <int, Person>{};
     for (final d in openInDirection) {
       peopleMap[d.person.id] = d.person;
@@ -315,7 +316,6 @@ class _BatchSettleDebtSheetState extends ConsumerState<_BatchSettleDebtSheet> {
         ? openInDirection
         : openInDirection.where((d) => d.person.id == _filterPersonId).toList();
 
-    // Saat dibuka dari halaman 1 orang, auto-centang semua item aktif milik orang tsb.
     if (!_initializedSelection && candidates.isNotEmpty) {
       _initializedSelection = true;
       if (widget.lockedPersonId != null) {
@@ -337,47 +337,47 @@ class _BatchSettleDebtSheetState extends ConsumerState<_BatchSettleDebtSheet> {
     final categoryNameById = {for (final c in expenseCategories) c.id: c.name};
 
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final directionAccent = isIOwe
+        ? AppColors.expense(context)
+        : AppColors.income(context);
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              widget.lockedPersonName != null
+            NeobankSheetHeader(
+              title: widget.lockedPersonName != null
                   ? 'Lunasi Sekaligus • ${widget.lockedPersonName}'
-                  : 'Lunasi Beberapa Utang Sekaligus',
-              style: tt.titleLarge,
+                  : 'Bayar Sekaligus',
+              subtitle: 'Pilih beberapa item untuk dibayar dalam 1 transaksi dengan 1 bukti yang sama.',
+              padding: const EdgeInsets.fromLTRB(0, 4, 0, 14),
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Pilih beberapa item untuk dibayar dalam 1 transaksi dengan 1 bukti yang sama.',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            const SizedBox(height: 12),
 
             // Pilih arah Hutang Saya / Piutang
-            SegmentedButton<String>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: 'i_owe', label: Text('Hutang Saya')),
-                ButtonSegment(value: 'they_owe', label: Text('Piutang')),
-              ],
-              selected: {_direction},
-              onSelectionChanged: (s) => setState(() {
-                _direction = s.first;
-                _selectedIds.clear();
-                _customAmounts.clear();
-                _initializedSelection = false;
-              }),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: 'i_owe', label: Text('Hutang Saya')),
+                  ButtonSegment(value: 'they_owe', label: Text('Piutang')),
+                ],
+                selected: {_direction},
+                onSelectionChanged: (s) => setState(() {
+                  _direction = s.first;
+                  _selectedIds.clear();
+                  _customAmounts.clear();
+                  _initializedSelection = false;
+                }),
+              ),
             ),
 
             if (widget.lockedPersonId == null && uniquePeople.length > 1) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               DropdownButtonFormField<int?>(
                 key: ValueKey('batch_person_$_filterPersonId'),
                 initialValue: _filterPersonId,
@@ -400,20 +400,19 @@ class _BatchSettleDebtSheetState extends ConsumerState<_BatchSettleDebtSheet> {
               ),
             ],
 
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             if (candidates.isEmpty)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(14),
-                ),
+              NeobankCard(
+                padding: const EdgeInsets.all(20),
+                radius: 16,
+                color: AppColors.surfaceSubtle(context),
                 child: Text(
                   isIOwe
                       ? 'Tidak ada hutang aktif yang bisa dipilih.'
                       : 'Tidak ada piutang aktif yang bisa dipilih.',
-                  style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                  style: tt.bodyMedium?.copyWith(
+                    color: AppColors.textMuted(context),
+                  ),
                 ),
               )
             else ...[
@@ -442,159 +441,132 @@ class _BatchSettleDebtSheetState extends ConsumerState<_BatchSettleDebtSheet> {
                   ),
                 ],
               ),
-              Container(
-                decoration: BoxDecoration(
-                  border: Border.all(color: cs.outlineVariant),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Column(
-                  children: [
-                    for (var i = 0; i < candidates.length; i++) ...[
-                      if (i > 0) const Divider(height: 1),
-                      Builder(
-                        builder: (_) {
-                          final item = candidates[i];
-                          final checked = _selectedIds.contains(item.debt.id);
-                          final payAmt = _amountFor(item);
-                          final isPartial = payAmt != item.remaining;
-                          final itemCatId =
-                              _customCategoryIds[item.debt.id] ??
-                              _defaultCategoryId;
-                          final itemCatName = itemCatId != null
-                              ? categoryNameById[itemCatId]
-                              : null;
+              NeobankGroupedCard(
+                radius: 16,
+                dividerIndent: 12,
+                dividerEndIndent: 12,
+                children: [
+                  for (final item in candidates)
+                    Builder(
+                      builder: (_) {
+                        final checked = _selectedIds.contains(item.debt.id);
+                        final payAmt = _amountFor(item);
+                        final isPartial = payAmt != item.remaining;
+                        final itemCatId =
+                            _customCategoryIds[item.debt.id] ??
+                            _defaultCategoryId;
+                        final itemCatName = itemCatId != null
+                            ? categoryNameById[itemCatId]
+                            : null;
 
-                          return CheckboxListTile(
-                            value: checked,
-                            controlAffinity: ListTileControlAffinity.leading,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            onChanged: (v) {
-                              setState(() {
-                                if (v == true) {
-                                  _selectedIds.add(item.debt.id);
-                                } else {
-                                  _selectedIds.remove(item.debt.id);
-                                }
-                              });
-                            },
-                            title: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    item.debt.note.isNotEmpty
-                                        ? item.debt.note
-                                        : (isIOwe
-                                              ? 'Hutang ke ${item.person.name}'
-                                              : 'Piutang dari ${item.person.name}'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: tt.bodyMedium?.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                        return CheckboxListTile(
+                          value: checked,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          onChanged: (v) {
+                            setState(() {
+                              if (v == true) {
+                                _selectedIds.add(item.debt.id);
+                              } else {
+                                _selectedIds.remove(item.debt.id);
+                              }
+                            });
+                          },
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  item.debt.note.isNotEmpty
+                                      ? item.debt.note
+                                      : (isIOwe
+                                            ? 'Hutang ke ${item.person.name}'
+                                            : 'Piutang dari ${item.person.name}'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: tt.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                                const SizedBox(width: 8),
+                              ),
+                              const SizedBox(width: 8),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () =>
+                                    _editItemAmount(context, item, haptics),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        CurrencyFormatter.format(payAmt),
+                                        style: tt.labelLarge?.copyWith(
+                                          color: directionAccent,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Icon(
+                                        Icons.edit_outlined,
+                                        size: 13,
+                                        color: AppColors.textMuted(context),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          subtitle: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                '${item.person.name} • ${AppDateUtils.formatShortDate(DateTime.fromMillisecondsSinceEpoch(item.debt.createdAt).toLocal())}${isPartial ? ' (sisa ${CurrencyFormatter.format(item.remaining)})' : ''}',
+                                style: tt.bodySmall?.copyWith(
+                                  color: AppColors.textMuted(context),
+                                ),
+                              ),
+                              if (checked &&
+                                  isIOwe &&
+                                  _affectWallet &&
+                                  _recordAsExpense &&
+                                  expenseCategories.isNotEmpty)
                                 InkWell(
-                                  borderRadius: BorderRadius.circular(8),
-                                  onTap: () =>
-                                      _editItemAmount(context, item, haptics),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          CurrencyFormatter.format(payAmt),
-                                          style: tt.labelLarge?.copyWith(
-                                            color: isIOwe
-                                                ? AppColors.expense(context)
-                                                : AppColors.income(context),
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 2),
-                                        Icon(
-                                          Icons.edit_outlined,
-                                          size: 13,
-                                          color: cs.onSurfaceVariant,
-                                        ),
-                                      ],
-                                    ),
+                                  borderRadius: BorderRadius.circular(999),
+                                  onTap: () => _pickItemCategory(
+                                    context,
+                                    item,
+                                    expenseCategories,
+                                  ),
+                                  child: NeobankStatusPill(
+                                    label: itemCatName ?? 'Kategori',
+                                    color: AppColors.accent(context),
                                   ),
                                 ),
-                              ],
-                            ),
-                            subtitle: Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  '${item.person.name} • ${AppDateUtils.formatShortDate(DateTime.fromMillisecondsSinceEpoch(item.debt.createdAt).toLocal())}${isPartial ? ' (sisa ${CurrencyFormatter.format(item.remaining)})' : ''}',
-                                  style: tt.bodySmall?.copyWith(
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ),
-                                if (checked &&
-                                    isIOwe &&
-                                    _affectWallet &&
-                                    _recordAsExpense &&
-                                    expenseCategories.isNotEmpty)
-                                  InkWell(
-                                    borderRadius: BorderRadius.circular(8),
-                                    onTap: () => _pickItemCategory(
-                                      context,
-                                      item,
-                                      expenseCategories,
-                                    ),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: cs.secondaryContainer.withValues(
-                                          alpha: 0.65,
-                                        ),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        itemCatName ?? 'Kategori',
-                                        style: tt.labelSmall?.copyWith(
-                                          color: cs.onSecondaryContainer,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ],
-                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
 
               // Ringkasan Total Gabungan
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color:
-                      (isIOwe
-                              ? AppColors.expense(context)
-                              : AppColors.income(context))
-                          .withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(14),
-                ),
+              NeobankCard(
+                padding: const EdgeInsets.all(16),
+                radius: 16,
+                color: AppColors.surfaceSubtle(context),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -605,50 +577,53 @@ class _BatchSettleDebtSheetState extends ConsumerState<_BatchSettleDebtSheet> {
                     Text(
                       CurrencyFormatter.format(totalSelected),
                       style: tt.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: isIOwe
-                            ? AppColors.expense(context)
-                            : AppColors.income(context),
+                        color: directionAccent,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
 
-              // Tanggal
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.calendar_today_rounded),
-                title: const Text('Tanggal bayar'),
-                trailing: Text(AppDateUtils.formatShortDate(_paidAt)),
-                onTap: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: _paidAt,
-                    firstDate: DateTime(2000),
-                    lastDate: DateTime(2100),
-                  );
-                  if (picked != null) setState(() => _paidAt = picked);
-                },
-              ),
-
-              // Dompet & Pos Budget
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Catat ke dompet'),
-                subtitle: Text(
-                  isIOwe
-                      ? 'Saldo dompet hanya terpotong 1x sebesar total gabungan'
-                      : 'Menambah saldo dompet penerima sebesar total gabungan',
-                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
-                value: _affectWallet,
-                onChanged: wallets.isEmpty
-                    ? null
-                    : (v) => setState(() => _affectWallet = v),
+              NeobankGroupedCard(
+                radius: 16,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.calendar_today_rounded, size: 20),
+                    title: const Text('Tanggal bayar'),
+                    trailing: Text(
+                      AppDateUtils.formatShortDate(_paidAt),
+                      style: tt.bodyMedium?.copyWith(
+                        color: AppColors.textMuted(context),
+                      ),
+                    ),
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _paidAt,
+                        firstDate: DateTime(2000),
+                        lastDate: DateTime(2100),
+                      );
+                      if (picked != null) setState(() => _paidAt = picked);
+                    },
+                  ),
+                  SwitchListTile(
+                    title: const Text('Catat ke dompet'),
+                    subtitle: Text(
+                      isIOwe
+                          ? 'Saldo dompet hanya terpotong 1x sebesar total gabungan'
+                          : 'Menambah saldo dompet penerima sebesar total gabungan',
+                    ),
+                    value: _affectWallet,
+                    onChanged: wallets.isEmpty
+                        ? null
+                        : (v) => setState(() => _affectWallet = v),
+                  ),
+                ],
               ),
               if (_affectWallet && wallets.isNotEmpty) ...[
+                const SizedBox(height: 12),
                 DropdownButtonFormField<int>(
                   key: ValueKey('batch_wallet_$_walletId'),
                   initialValue: _walletId,
@@ -669,25 +644,28 @@ class _BatchSettleDebtSheetState extends ConsumerState<_BatchSettleDebtSheet> {
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
+                      horizontal: 14,
+                      vertical: 10,
                     ),
                     decoration: BoxDecoration(
-                      color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(10),
+                      color: AppColors.surfaceSubtle(context),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.border(context)),
                     ),
                     child: Text(
                       isIOwe
                           ? 'Saldo ${selectedWallet.wallet.name}: ${CurrencyFormatter.format(selectedWallet.balance)} → ${CurrencyFormatter.format(selectedWallet.balance - totalSelected)}'
                           : 'Saldo ${selectedWallet.wallet.name}: ${CurrencyFormatter.format(selectedWallet.balance)} → ${CurrencyFormatter.format(selectedWallet.balance + totalSelected)}',
                       style: tt.bodySmall?.copyWith(
+                        color: directionAccent,
                         fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
                 ],
                 if (pockets.isNotEmpty) ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<int?>(
                     key: ValueKey('batch_pocket_$_pocketId'),
                     initialValue: _pocketId,
@@ -711,18 +689,21 @@ class _BatchSettleDebtSheetState extends ConsumerState<_BatchSettleDebtSheet> {
                   ),
                 ],
                 if (isIOwe) ...[
-                  const SizedBox(height: 6),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Catat sebagai Pengeluaran per Item'),
-                    subtitle: Text(
-                      'Disimpan dalam 1 grup transaksi pecahan dengan bukti yang sama (dompet dipotong 1x)',
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  const SizedBox(height: 12),
+                  NeobankCard(
+                    padding: EdgeInsets.zero,
+                    radius: 16,
+                    child: SwitchListTile(
+                      title: const Text('Catat sebagai Pengeluaran per Item'),
+                      subtitle: const Text(
+                        'Disimpan dalam 1 grup transaksi pecahan dengan bukti yang sama (dompet dipotong 1x)',
+                      ),
+                      value: _recordAsExpense,
+                      onChanged: (v) => setState(() => _recordAsExpense = v),
                     ),
-                    value: _recordAsExpense,
-                    onChanged: (v) => setState(() => _recordAsExpense = v),
                   ),
-                  if (_recordAsExpense && expenseCategories.isNotEmpty)
+                  if (_recordAsExpense && expenseCategories.isNotEmpty) ...[
+                    const SizedBox(height: 12),
                     DropdownButtonFormField<int>(
                       key: ValueKey('batch_def_cat_$_defaultCategoryId'),
                       initialValue: _defaultCategoryId,
@@ -739,9 +720,10 @@ class _BatchSettleDebtSheetState extends ConsumerState<_BatchSettleDebtSheet> {
                       ],
                       onChanged: (v) => setState(() => _defaultCategoryId = v),
                     ),
+                  ],
                 ],
-                const SizedBox(height: 10),
               ],
+              const SizedBox(height: 12),
 
               // Lampiran 1 bukti transaksi bersama
               AttachmentPickerCard(
@@ -749,7 +731,7 @@ class _BatchSettleDebtSheetState extends ConsumerState<_BatchSettleDebtSheet> {
                 caption: 'Bukti Pelunasan Gabungan',
                 onChanged: (path) => setState(() => _attachmentPath = path),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
 
               TextField(
                 controller: _noteCtrl,
@@ -758,7 +740,7 @@ class _BatchSettleDebtSheetState extends ConsumerState<_BatchSettleDebtSheet> {
                   hintText: 'Contoh: Transfer BCA sekaligus',
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 20),
 
               SizedBox(
                 width: double.infinity,
@@ -766,7 +748,7 @@ class _BatchSettleDebtSheetState extends ConsumerState<_BatchSettleDebtSheet> {
                   onPressed: (_saving || selectedCandidates.isEmpty)
                       ? null
                       : () => _submit(candidates, wallets),
-                  icon: const Icon(Icons.done_all_rounded),
+                  icon: const Icon(Icons.done_all_rounded, size: 18),
                   label: Text(
                     _saving
                         ? 'Menyimpan...'

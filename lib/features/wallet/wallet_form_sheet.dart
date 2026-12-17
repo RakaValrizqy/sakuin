@@ -9,6 +9,7 @@ import 'package:sakuin/core/utils/amount_parser.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
 
 Future<int?> showWalletFormSheet(BuildContext context, {Wallet? existing}) {
@@ -103,185 +104,221 @@ class _WalletFormSheetState extends ConsumerState<WalletFormSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final muted = AppColors.textMuted(context);
     final isEdit = widget.existing != null;
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        padding: const EdgeInsets.fromLTRB(0, 0, 0, 24),
         child: Form(
           key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                isEdit ? 'Edit Saku / Dompet' : 'Tambah Saku / Dompet',
-                style: tt.headlineSmall,
+              NeobankSheetHeader(
+                title: isEdit ? 'Edit Dompet' : 'Tambah Dompet',
+                subtitle:
+                    'Lokasi fisik uang seperti Tunai, Bank, atau E-Wallet',
+                showDivider: true,
               ),
-              const SizedBox(height: 12),
-
-              if (!isEdit) ...[
-                Text(
-                  'Pintasan cepat',
-                  style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final preset in DefaultSeeds.walletPresets)
-                      ActionChip(
-                        avatar: Icon(
-                          AppIcons.fromKey(preset.icon),
-                          size: 18,
-                          color: Color(preset.color),
-                        ),
-                        label: Text(preset.name),
-                        onPressed: () => _applyPreset(preset),
+                    if (!isEdit) ...[
+                      Text(
+                        'Pintasan cepat',
+                        style: tt.labelMedium?.copyWith(color: muted),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-              ],
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final preset in DefaultSeeds.walletPresets)
+                            ActionChip(
+                              avatar: Icon(
+                                AppIcons.fromKey(preset.icon),
+                                size: 16,
+                                color: Color(preset.color),
+                              ),
+                              label: Text(preset.name),
+                              onPressed: () => _applyPreset(preset),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                    ],
 
-              TextFormField(
-                controller: _nameCtrl,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(
-                  labelText: 'Nama dompet',
-                  hintText: 'Contoh: Tunai, BCA, GoPay',
-                ),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Nama wajib diisi' : null,
-              ),
-              const SizedBox(height: 14),
+                    TextFormField(
+                      controller: _nameCtrl,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(
+                        labelText: 'Nama dompet',
+                        hintText: 'Contoh: Tunai, BCA, GoPay',
+                      ),
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'Nama wajib diisi'
+                          : null,
+                    ),
+                    const SizedBox(height: 16),
 
-              Text('Jenis dompet', style: tt.labelMedium),
-              const SizedBox(height: 8),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'cash', label: Text('Tunai')),
-                  ButtonSegment(value: 'bank', label: Text('Bank')),
-                  ButtonSegment(value: 'ewallet', label: Text('E-Wallet')),
-                  ButtonSegment(value: 'other', label: Text('Lainnya')),
-                ],
-                selected: {_type},
-                onSelectionChanged: (set) {
-                  setState(() {
-                    _type = set.first;
-                    if (_type == 'cash') _icon = 'cash';
-                    if (_type == 'bank') _icon = 'bank';
-                    if (_type == 'ewallet') _icon = 'ewallet';
-                    if (_type == 'other') _icon = 'wallet';
-                  });
-                },
-              ),
-              const SizedBox(height: 14),
-
-              TextFormField(
-                controller: _balanceCtrl,
-                keyboardType: TextInputType.number,
-                inputFormatters: [ThousandsSeparatorInputFormatter()],
-                decoration: const InputDecoration(
-                  labelText: 'Saldo awal (opsional)',
-                  prefixText: 'Rp ',
-                  hintText: '0',
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              Text('Ikon', style: tt.labelMedium),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  for (final key in AppIcons.walletIconKeys)
-                    InkWell(
-                      onTap: () => setState(() => _icon = key),
-                      borderRadius: BorderRadius.circular(14),
-                      child: Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: _icon == key
-                              ? Color(_color).withValues(alpha: 0.2)
-                              : cs.surfaceContainerHighest.withValues(
-                                  alpha: 0.4,
-                                ),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: _icon == key
-                                ? Color(_color)
-                                : Colors.transparent,
-                            width: 2,
+                    Text(
+                      'Jenis dompet',
+                      style: tt.labelMedium?.copyWith(color: muted),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<String>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(value: 'cash', label: Text('Tunai')),
+                          ButtonSegment(value: 'bank', label: Text('Bank')),
+                          ButtonSegment(
+                            value: 'ewallet',
+                            label: Text('E-Wallet'),
                           ),
+                          ButtonSegment(value: 'other', label: Text('Lainnya')),
+                        ],
+                        selected: {_type},
+                        onSelectionChanged: (set) {
+                          setState(() {
+                            _type = set.first;
+                            if (_type == 'cash') _icon = 'cash';
+                            if (_type == 'bank') _icon = 'bank';
+                            if (_type == 'ewallet') _icon = 'ewallet';
+                            if (_type == 'other') _icon = 'wallet';
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    TextFormField(
+                      controller: _balanceCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [ThousandsSeparatorInputFormatter()],
+                      decoration: const InputDecoration(
+                        labelText: 'Saldo awal (opsional)',
+                        prefixText: 'Rp ',
+                        hintText: '0',
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    Text('Ikon', style: tt.labelMedium?.copyWith(color: muted)),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        for (final key in AppIcons.walletIconKeys)
+                          InkWell(
+                            onTap: () => setState(() => _icon = key),
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: _icon == key
+                                    ? Color(_color).withValues(alpha: 0.18)
+                                    : AppColors.surfaceSubtle(context),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: _icon == key
+                                      ? Color(_color)
+                                      : AppColors.border(context),
+                                  width: _icon == key ? 1.5 : 1,
+                                ),
+                              ),
+                              child: Icon(
+                                AppIcons.fromKey(key),
+                                size: 22,
+                                color: _icon == key ? Color(_color) : muted,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+
+                    Text(
+                      'Warna',
+                      style: tt.labelMedium?.copyWith(color: muted),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        for (final c in AppColors.pickerPalette)
+                          InkWell(
+                            onTap: () => setState(() => _color = c),
+                            borderRadius: BorderRadius.circular(24),
+                            child: Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: Color(c),
+                                shape: BoxShape.circle,
+                                border: _color == c
+                                    ? Border.all(
+                                        color: AppColors.textPrimary(context),
+                                        width: 2.5,
+                                      )
+                                    : null,
+                              ),
+                              child: _color == c
+                                  ? const Icon(
+                                      Icons.check_rounded,
+                                      color: Colors.white,
+                                      size: 18,
+                                    )
+                                  : null,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+
+                    NeobankCard(
+                      color: AppColors.surfaceSubtle(context),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 4,
+                      ),
+                      radius: 14,
+                      child: SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          'Ikut hitung total saldo',
+                          style: tt.titleSmall,
                         ),
-                        child: Icon(
-                          AppIcons.fromKey(key),
-                          color: _icon == key
-                              ? Color(_color)
-                              : cs.onSurfaceVariant,
+                        subtitle: Text(
+                          'Nonaktifkan jika dompet ini tidak masuk total saldo Beranda',
+                          style: tt.bodySmall?.copyWith(color: muted),
+                        ),
+                        value: _includeInTotal,
+                        onChanged: (v) => setState(() => _includeInTotal = v),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: _saving ? null : _save,
+                        child: Text(
+                          isEdit ? 'Simpan Perubahan' : 'Buat Dompet',
                         ),
                       ),
                     ),
-                ],
-              ),
-              const SizedBox(height: 14),
-
-              Text('Warna', style: tt.labelMedium),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  for (final c in AppColors.pickerPalette)
-                    InkWell(
-                      onTap: () => setState(() => _color = c),
-                      borderRadius: BorderRadius.circular(24),
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: Color(c),
-                          shape: BoxShape.circle,
-                          border: _color == c
-                              ? Border.all(color: cs.onSurface, width: 3)
-                              : null,
-                        ),
-                        child: _color == c
-                            ? const Icon(
-                                Icons.check_rounded,
-                                color: Colors.white,
-                                size: 20,
-                              )
-                            : null,
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Ikut hitung total saldo'),
-                subtitle: const Text(
-                  'Nonaktifkan jika saku ini tidak ingin masuk total saldo di Beranda',
-                ),
-                value: _includeInTotal,
-                onChanged: (v) => setState(() => _includeInTotal = v),
-              ),
-              const SizedBox(height: 16),
-
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _saving ? null : _save,
-                  child: Text(isEdit ? 'Simpan Perubahan' : 'Buat Dompet'),
+                  ],
                 ),
               ),
             ],

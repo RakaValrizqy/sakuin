@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sakuin/core/constants/app_colors.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/services/attachment_storage_service.dart';
 import 'package:sakuin/core/services/receipt_scanner_service.dart';
@@ -12,6 +13,7 @@ import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/receipt_parser.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/receipt/split_bill_screen.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
@@ -352,93 +354,103 @@ class _ReceiptScannerScreenState extends ConsumerState<ReceiptScannerScreen> {
             pocketId = null;
           }
 
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Simpan ke Transaksi Biasa',
-                  style: Theme.of(ctx).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '${_merchantCtrl.text.trim().isEmpty ? "Struk Belanja" : _merchantCtrl.text.trim()} • ${CurrencyFormatter.format(_grandTotal)}',
-                  style: Theme.of(ctx).textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 14),
-                DropdownButtonFormField<int>(
-                  initialValue: walletId,
-                  decoration: const InputDecoration(labelText: 'Dompet / Saku'),
-                  items: [
-                    for (final wb in wallets)
-                      DropdownMenuItem(
-                        value: wb.wallet.id,
-                        child: Text(wb.wallet.name),
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              NeobankSheetHeader(
+                title: 'Simpan ke Transaksi Biasa',
+                subtitle:
+                    '${_merchantCtrl.text.trim().isEmpty ? "Struk Belanja" : _merchantCtrl.text.trim()} • ${CurrencyFormatter.format(_grandTotal)}',
+                showDivider: true,
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    DropdownButtonFormField<int>(
+                      initialValue: walletId,
+                      decoration: const InputDecoration(
+                        labelText: 'Dompet / Saku',
                       ),
-                  ],
-                  onChanged: (v) => setModalState(() {
-                    if (v != null) {
-                      walletId = v;
-                      pocketId = null;
-                    }
-                  }),
-                ),
-                if (walletPockets.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<int?>(
-                    initialValue: pocketId,
-                    decoration: const InputDecoration(
-                      labelText: 'Pos Budget Saku (opsional)',
+                      items: [
+                        for (final wb in wallets)
+                          DropdownMenuItem(
+                            value: wb.wallet.id,
+                            child: Text(wb.wallet.name),
+                          ),
+                      ],
+                      onChanged: (v) => setModalState(() {
+                        if (v != null) {
+                          walletId = v;
+                          pocketId = null;
+                        }
+                      }),
                     ),
-                    items: [
-                      const DropdownMenuItem<int?>(
-                        value: null,
-                        child: Text('Saldo Bebas'),
-                      ),
-                      for (final p in walletPockets)
-                        DropdownMenuItem<int?>(
-                          value: p.pocket.id,
-                          child: Text(p.pocket.name),
+                    if (walletPockets.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<int?>(
+                        initialValue: pocketId,
+                        decoration: const InputDecoration(
+                          labelText: 'Pos Budget Saku (opsional)',
                         ),
+                        items: [
+                          const DropdownMenuItem<int?>(
+                            value: null,
+                            child: Text('Saldo Bebas'),
+                          ),
+                          for (final p in walletPockets)
+                            DropdownMenuItem<int?>(
+                              value: p.pocket.id,
+                              child: Text(p.pocket.name),
+                            ),
+                        ],
+                        onChanged: (v) => setModalState(() => pocketId = v),
+                      ),
                     ],
-                    onChanged: (v) => setModalState(() => pocketId = v),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                DropdownButtonFormField<int?>(
-                  initialValue: categoryId,
-                  decoration: const InputDecoration(labelText: 'Kategori'),
-                  items: [
-                    for (final c in categories)
-                      DropdownMenuItem<int?>(value: c.id, child: Text(c.name)),
-                  ],
-                  onChanged: (v) => setModalState(() => categoryId = v),
-                ),
-                if (_items.length > 1) ...[
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Pecah per item di riwayat transaksi'),
-                    subtitle: Text(
-                      'Simpan ${_items.length} komponen item (termasuk pajak/service/diskon jika ada)',
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int?>(
+                      initialValue: categoryId,
+                      decoration: const InputDecoration(labelText: 'Kategori'),
+                      items: [
+                        for (final c in categories)
+                          DropdownMenuItem<int?>(
+                            value: c.id,
+                            child: Text(c.name),
+                          ),
+                      ],
+                      onChanged: (v) => setModalState(() => categoryId = v),
                     ),
-                    value: saveSplitItems,
-                    onChanged: (v) => setModalState(() => saveSplitItems = v),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: () => Navigator.pop(ctx, true),
-                    icon: const Icon(Icons.check_rounded),
-                    label: const Text('Simpan Pengeluaran'),
-                  ),
+                    if (_items.length > 1) ...[
+                      const SizedBox(height: 10),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Pecah per item di riwayat transaksi',
+                        ),
+                        subtitle: Text(
+                          'Simpan ${_items.length} komponen item (termasuk pajak/service/diskon jika ada)',
+                        ),
+                        value: saveSplitItems,
+                        onChanged: (v) =>
+                            setModalState(() => saveSplitItems = v),
+                      ),
+                    ],
+                    const SizedBox(height: 18),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        icon: const Icon(Icons.check_rounded),
+                        label: const Text('Simpan Pengeluaran'),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           );
         },
       ),
@@ -578,7 +590,8 @@ class _ReceiptScannerScreenState extends ConsumerState<ReceiptScannerScreen> {
   Widget build(BuildContext context) {
     final hasGemini = ref.watch(hasGeminiApiKeyProvider).valueOrNull ?? false;
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final accent = AppColors.accent(context);
+    final muted = AppColors.textMuted(context);
 
     return Scaffold(
       appBar: AppBar(
@@ -616,7 +629,7 @@ class _ReceiptScannerScreenState extends ConsumerState<ReceiptScannerScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const CircularProgressIndicator(),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 18),
                     Text(
                       hasGemini
                           ? 'Memindai struk dengan AI Vision (otomatis fallback offline)...'
@@ -628,7 +641,7 @@ class _ReceiptScannerScreenState extends ConsumerState<ReceiptScannerScreen> {
                     Text(
                       'Mendeteksi nama toko, daftar item, pajak, diskon, dan total.',
                       textAlign: TextAlign.center,
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                      style: tt.bodySmall?.copyWith(color: muted),
                     ),
                   ],
                 ),
@@ -640,10 +653,12 @@ class _ReceiptScannerScreenState extends ConsumerState<ReceiptScannerScreen> {
       bottomNavigationBar: _hasScannedOrManual && !_scanning
           ? SafeArea(
               child: Container(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
                 decoration: BoxDecoration(
-                  color: cs.surface,
-                  border: Border(top: BorderSide(color: cs.outlineVariant)),
+                  color: AppColors.surface(context),
+                  border: Border(
+                    top: BorderSide(color: AppColors.border(context)),
+                  ),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -651,31 +666,34 @@ class _ReceiptScannerScreenState extends ConsumerState<ReceiptScannerScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Total Struk', style: tt.labelLarge),
+                        Text(
+                          'Total Struk',
+                          style: tt.labelLarge?.copyWith(color: muted),
+                        ),
                         Text(
                           CurrencyFormatter.format(_grandTotal),
                           style: tt.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: cs.primary,
+                            color: accent,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     Row(
                       children: [
                         Expanded(
                           child: OutlinedButton.icon(
                             onPressed: _saveAsRegularTransaction,
                             icon: const Icon(Icons.save_alt_rounded, size: 18),
-                            label: const Text('Transaksi Biasa'),
+                            label: const Text('Transaksi'),
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: FilledButton.icon(
                             onPressed: _openSplitBill,
-                            icon: const Icon(Icons.groups_rounded, size: 18),
+                            icon: const Icon(Icons.groups_outlined, size: 18),
                             label: const Text('Split Bill'),
                           ),
                         ),
@@ -691,66 +709,74 @@ class _ReceiptScannerScreenState extends ConsumerState<ReceiptScannerScreen> {
 
   Widget _buildLandingView(BuildContext context, bool hasGemini) {
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final accent = AppColors.accent(context);
+    final muted = AppColors.textMuted(context);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
       children: [
-        Card(
-          color: cs.primaryContainer.withValues(alpha: 0.35),
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.document_scanner_rounded,
-                      size: 28,
-                      color: cs.primary,
+        NeobankCard(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: AppColors.accentSoft(context),
+                      borderRadius: BorderRadius.circular(14),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Scan Struk Hybrid & Split Bill',
-                        style: tt.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
+                    alignment: Alignment.center,
+                    child: Icon(
+                      Icons.document_scanner_outlined,
+                      size: 22,
+                      color: accent,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Scan Struk & Split Bill', style: tt.titleMedium),
+                        const SizedBox(height: 4),
+                        NeobankStatusPill(
+                          label: hasGemini
+                              ? 'AI Vision + Offline Fallback'
+                              : '100% Offline (ML Kit)',
+                          showDot: true,
                         ),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  hasGemini
-                      ? 'Mode Aktif: AI Vision Gemini (otomatis fallback ke OCR Offline ML Kit jika tidak ada internet).'
-                      : 'Mode Aktif: OCR Lokal 100% Offline (Google ML Kit). Opsional: tambahkan API Key Gemini gratis di Pengaturan untuk deteksi struk panjang yang lebih akurat.',
-                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
-              ],
-            ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                hasGemini
+                    ? 'AI Vision Gemini aktif untuk memindai struk panjang dan otomatis beralih ke OCR Offline ML Kit saat tanpa internet.'
+                    : 'OCR lokal 100% offline. Opsional: tambahkan API Key Gemini gratis di Pengaturan untuk deteksi struk panjang lebih akurat.',
+                style: tt.bodySmall?.copyWith(color: muted),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 20),
         FilledButton.icon(
           onPressed: _captureFromCamera,
-          style: FilledButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-          ),
-          icon: const Icon(Icons.camera_alt_rounded),
+          icon: const Icon(Icons.camera_alt_outlined),
           label: const Text('Foto Struk dengan Kamera'),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         FilledButton.tonalIcon(
           onPressed: _pickFromGallery,
-          style: FilledButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-          ),
           icon: const Icon(Icons.photo_library_outlined),
           label: const Text('Pilih Foto / Screenshot dari Galeri'),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         OutlinedButton.icon(
           onPressed: () {
             setState(() {
@@ -760,29 +786,26 @@ class _ReceiptScannerScreenState extends ConsumerState<ReceiptScannerScreen> {
               }
             });
           },
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 15),
-          ),
           icon: const Icon(Icons.edit_note_rounded),
           label: const Text('Input Item Manual (Langsung Split Bill)'),
         ),
-        const SizedBox(height: 20),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.share_rounded, size: 20, color: cs.primary),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Tips Cepat: Kamu juga bisa langsung menekan Bagikan (Share) pada foto struk atau screenshot di Galeri / WhatsApp lalu pilih Sakuin!',
-                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                  ),
+        const SizedBox(height: 22),
+        NeobankCard(
+          color: AppColors.surfaceSubtle(context),
+          padding: const EdgeInsets.all(14),
+          radius: 16,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.share_outlined, size: 19, color: accent),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Tips cepat: tekan Bagikan (Share) pada foto struk atau screenshot di Galeri / WhatsApp lalu pilih Sakuin.',
+                  style: tt.bodySmall?.copyWith(color: muted),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ],
@@ -791,286 +814,264 @@ class _ReceiptScannerScreenState extends ConsumerState<ReceiptScannerScreen> {
 
   Widget _buildReviewView(BuildContext context, bool hasGemini) {
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final accent = AppColors.accent(context);
+    final muted = AppColors.textMuted(context);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
       children: [
         // Preview gambar & engine badge
         if (_imagePath != null && File(_imagePath!).existsSync()) ...[
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.file(
-                      File(_imagePath!),
-                      width: 64,
-                      height: 82,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _engineUsed == 'gemini'
-                                ? cs.primaryContainer
-                                : cs.secondaryContainer,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            _engineUsed == 'gemini'
-                                ? 'AI Vision (Gemini)'
-                                : 'OCR Offline (ML Kit)',
-                            style: tt.labelSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            TextButton.icon(
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                              ),
-                              onPressed: _captureFromCamera,
-                              icon: const Icon(
-                                Icons.camera_alt_outlined,
-                                size: 16,
-                              ),
-                              label: const Text('Foto Ulang'),
-                            ),
-                            TextButton.icon(
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                              ),
-                              onPressed: _pickFromGallery,
-                              icon: const Icon(Icons.photo_outlined, size: 16),
-                              label: const Text('Galeri'),
-                            ),
-                            if (hasGemini)
-                              TextButton.icon(
-                                style: TextButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                  ),
-                                ),
-                                onPressed: () => _runScan(
-                                  _imagePath!,
-                                  forceOffline: _engineUsed == 'gemini',
-                                ),
-                                icon: const Icon(
-                                  Icons.refresh_rounded,
-                                  size: 16,
-                                ),
-                                label: Text(
-                                  _engineUsed == 'gemini'
-                                      ? 'Coba Offline'
-                                      : 'Coba AI Vision',
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-        ],
-
-        if (_fallbackNotice != null) ...[
-          Card(
-            color: cs.tertiaryContainer.withValues(alpha: 0.45),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.info_outline_rounded,
-                    size: 18,
-                    color: cs.tertiary,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(_fallbackNotice!, style: tt.bodySmall)),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-        ],
-
-        // Info Toko & Tanggal
-        Card(
-          child: Padding(
+          NeobankCard(
             padding: const EdgeInsets.all(14),
-            child: Column(
+            child: Row(
               children: [
-                TextField(
-                  controller: _merchantCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    labelText: 'Nama toko / resto / acara',
-                    prefixIcon: Icon(Icons.storefront_outlined),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.file(
+                    File(_imagePath!),
+                    width: 64,
+                    height: 82,
+                    fit: BoxFit.cover,
                   ),
                 ),
-                const SizedBox(height: 10),
-                InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () async {
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: _occurredAt,
-                      firstDate: DateTime(2020),
-                      lastDate: DateTime(2100),
-                    );
-                    if (picked != null) {
-                      setState(() => _occurredAt = picked);
-                    }
-                  },
-                  child: InputDecorator(
-                    decoration: const InputDecoration(
-                      labelText: 'Tanggal transaksi',
-                      prefixIcon: Icon(Icons.calendar_today_outlined),
-                    ),
-                    child: Text(AppDateUtils.formatShortDate(_occurredAt)),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      NeobankStatusPill(
+                        label: _engineUsed == 'gemini'
+                            ? 'AI Vision (Gemini)'
+                            : 'OCR Offline (ML Kit)',
+                        color: _engineUsed == 'gemini'
+                            ? accent
+                            : AppColors.transfer(context),
+                        showDot: true,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 4,
+                        runSpacing: 4,
+                        children: [
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                            ),
+                            onPressed: _captureFromCamera,
+                            icon: const Icon(
+                              Icons.camera_alt_outlined,
+                              size: 16,
+                            ),
+                            label: const Text('Foto Ulang'),
+                          ),
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                            ),
+                            onPressed: _pickFromGallery,
+                            icon: const Icon(Icons.photo_outlined, size: 16),
+                            label: const Text('Galeri'),
+                          ),
+                          if (hasGemini)
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                              ),
+                              onPressed: () => _runScan(
+                                _imagePath!,
+                                forceOffline: _engineUsed == 'gemini',
+                              ),
+                              icon: const Icon(Icons.refresh_rounded, size: 16),
+                              label: Text(
+                                _engineUsed == 'gemini'
+                                    ? 'Coba Offline'
+                                    : 'Coba AI Vision',
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
+          const SizedBox(height: 12),
+        ],
+
+        if (_fallbackNotice != null) ...[
+          NeobankCard(
+            color: AppColors.warningContainer(context),
+            borderColor: AppColors.warning(context).withValues(alpha: 0.3),
+            padding: const EdgeInsets.all(14),
+            radius: 14,
+            child: Row(
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 18,
+                  color: AppColors.warning(context),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _fallbackNotice!,
+                    style: tt.bodySmall?.copyWith(
+                      color: AppColors.textPrimary(context),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+
+        // Info Toko & Tanggal
+        NeobankCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              TextField(
+                controller: _merchantCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Nama toko / resto / acara',
+                  prefixIcon: Icon(Icons.storefront_outlined),
+                ),
+              ),
+              const SizedBox(height: 12),
+              InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _occurredAt,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime(2100),
+                  );
+                  if (picked != null) {
+                    setState(() => _occurredAt = picked);
+                  }
+                },
+                child: InputDecorator(
+                  decoration: const InputDecoration(
+                    labelText: 'Tanggal transaksi',
+                    prefixIcon: Icon(Icons.calendar_today_outlined),
+                  ),
+                  child: Text(AppDateUtils.formatShortDate(_occurredAt)),
+                ),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 14),
 
         // Daftar Item Terdeteksi
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text('Item Belanja (${_items.length})', style: tt.titleMedium),
-            TextButton.icon(
-              onPressed: () => _addOrEditItem(),
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Tambah Item'),
-            ),
-          ],
+        NeobankSectionHeader(
+          title: 'Item Belanja (${_items.length})',
+          trailing: TextButton.icon(
+            onPressed: () => _addOrEditItem(),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('Tambah Item'),
+          ),
         ),
         if (_items.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Center(
-                child: Text(
-                  'Belum ada item. Ketuk "+ Tambah Item" untuk memasukkan item belanja.',
-                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                  textAlign: TextAlign.center,
-                ),
+          NeobankCard(
+            padding: const EdgeInsets.all(24),
+            child: Center(
+              child: Text(
+                'Belum ada item. Ketuk "+ Tambah Item" untuk memasukkan item belanja.',
+                style: tt.bodySmall?.copyWith(color: muted),
+                textAlign: TextAlign.center,
               ),
             ),
           )
         else
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                for (var i = 0; i < _items.length; i++) ...[
-                  if (i > 0) const Divider(height: 1),
-                  ListTile(
-                    title: Text(_items[i].name),
-                    subtitle: _items[i].quantity > 1
-                        ? Text('Qty ${_items[i].quantity}')
-                        : null,
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          CurrencyFormatter.format(_items[i].totalPrice),
-                          style: tt.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+          NeobankGroupedCard(
+            children: [
+              for (var i = 0; i < _items.length; i++)
+                ListTile(
+                  title: Text(_items[i].name),
+                  subtitle: _items[i].quantity > 1
+                      ? Text('Qty ${_items[i].quantity}')
+                      : null,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        CurrencyFormatter.format(_items[i].totalPrice),
+                        style: tt.titleSmall?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
-                        IconButton(
-                          tooltip: 'Hapus item',
-                          icon: const Icon(
-                            Icons.delete_outline_rounded,
-                            size: 20,
-                          ),
-                          onPressed: () => setState(() => _items.removeAt(i)),
+                      ),
+                      IconButton(
+                        tooltip: 'Hapus item',
+                        icon: Icon(
+                          Icons.delete_outline_rounded,
+                          size: 20,
+                          color: muted,
                         ),
-                      ],
-                    ),
-                    onTap: () => _addOrEditItem(index: i),
+                        onPressed: () => setState(() => _items.removeAt(i)),
+                      ),
+                    ],
                   ),
-                ],
-              ],
-            ),
+                  onTap: () => _addOrEditItem(index: i),
+                ),
+            ],
           ),
-        const SizedBox(height: 14),
 
         // Pajak, Service, Diskon
-        Text('Pajak, Service & Diskon (Opsional)', style: tt.titleMedium),
-        const SizedBox(height: 8),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              children: [
-                TextField(
-                  controller: _taxCtrl,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [ThousandsSeparatorInputFormatter()],
-                  decoration: const InputDecoration(
-                    labelText: 'Pajak (PPN / PB1)',
-                    prefixText: 'Rp ',
-                  ),
-                  onChanged: (_) => setState(() {}),
+        const NeobankSectionHeader(
+          title: 'Pajak, Service & Diskon',
+          subtitle: 'Opsional — ditambahkan ke total akhir',
+        ),
+        NeobankCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              TextField(
+                controller: _taxCtrl,
+                keyboardType: TextInputType.number,
+                inputFormatters: [ThousandsSeparatorInputFormatter()],
+                decoration: const InputDecoration(
+                  labelText: 'Pajak (PPN / PB1)',
+                  prefixText: 'Rp ',
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _serviceCtrl,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [ThousandsSeparatorInputFormatter()],
-                  decoration: const InputDecoration(
-                    labelText: 'Service / Biaya Layanan / Ongkir',
-                    prefixText: 'Rp ',
-                  ),
-                  onChanged: (_) => setState(() {}),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _serviceCtrl,
+                keyboardType: TextInputType.number,
+                inputFormatters: [ThousandsSeparatorInputFormatter()],
+                decoration: const InputDecoration(
+                  labelText: 'Service / Biaya Layanan / Ongkir',
+                  prefixText: 'Rp ',
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _discountCtrl,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [ThousandsSeparatorInputFormatter()],
-                  decoration: const InputDecoration(
-                    labelText: 'Diskon / Promo / Voucher',
-                    prefixText: '- Rp ',
-                  ),
-                  onChanged: (_) => setState(() {}),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _discountCtrl,
+                keyboardType: TextInputType.number,
+                inputFormatters: [ThousandsSeparatorInputFormatter()],
+                decoration: const InputDecoration(
+                  labelText: 'Diskon / Promo / Voucher',
+                  prefixText: '- Rp ',
                 ),
-              ],
-            ),
+                onChanged: (_) => setState(() {}),
+              ),
+            ],
           ),
         ),
       ],

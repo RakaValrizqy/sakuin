@@ -9,6 +9,7 @@ import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/template/template_picker_sheet.dart';
 import 'package:sakuin/features/template/template_providers.dart';
@@ -605,7 +606,7 @@ class _SplitTransactionSheetState extends ConsumerState<SplitTransactionSheet> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Paket "$tplName" (${validItems.length} item) tersimpan!',
+            'Paket "$tplName" (${validItems.length} item) tersimpan',
           ),
         ),
       );
@@ -702,86 +703,104 @@ class _SplitTransactionSheetState extends ConsumerState<SplitTransactionSheet> {
     }
     final walletPockets = allPockets;
 
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final muted = AppColors.textMuted(context);
+    final accent = AppColors.accent(context);
     final rem = _remaining;
     final statusColor = rem == 0
         ? AppColors.income(context)
         : (rem > 0 ? AppColors.warning(context) : AppColors.expense(context));
+    final statusBg = rem == 0
+        ? AppColors.incomeContainer(context)
+        : (rem > 0
+              ? AppColors.warningContainer(context)
+              : AppColors.expenseContainer(context));
+    final progress = _targetTotal > 0 ? (_allocatedSum / _targetTotal) : 0.0;
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: AppColors.surface(context),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
-                // Header
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-                  child: Row(
+                const SizedBox(height: 10),
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.borderStrong(context),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                NeobankSheetHeader(
+                  title: _existingSplitGroupId != null
+                      ? 'Edit Pecahan Transaksi'
+                      : 'Pecah Transaksi',
+                  subtitle: _merchantNote != null && _merchantNote!.isNotEmpty
+                      ? '$_merchantNote • ${AppDateUtils.formatShortDate(_occurredAt)}'
+                      : AppDateUtils.formatShortDate(_occurredAt),
+                  padding: const EdgeInsets.fromLTRB(20, 12, 14, 12),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton(
-                        tooltip: 'Tutup',
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _existingSplitGroupId != null
-                                  ? 'Edit Pecahan Transaksi'
-                                  : 'Pecah Transaksi',
-                              style: tt.titleLarge,
-                            ),
-                            if (_merchantNote != null &&
-                                _merchantNote!.isNotEmpty)
-                              Text(
-                                '$_merchantNote • ${AppDateUtils.formatShortDate(_occurredAt)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: tt.bodySmall?.copyWith(
-                                  color: cs.onSurfaceVariant,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
                       TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
                         onPressed: _splitEqually,
                         child: const Text('Bagi rata'),
+                      ),
+                      const SizedBox(width: 2),
+                      Material(
+                        color: AppColors.surfaceSubtle(context),
+                        shape: const CircleBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => Navigator.of(context).pop(),
+                          child: SizedBox(
+                            width: 34,
+                            height: 34,
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: muted,
+                            ),
+                          ),
+                        ),
                       ),
                     ],
                   ),
                 ),
 
-                // Aksi cepat Paket Transaksi (Muat dari Paket / Simpan pecahan sebagai Paket)
+                // Aksi cepat Paket Transaksi
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
                   child: Row(
                     children: [
                       Expanded(
                         child: OutlinedButton.icon(
                           onPressed: _loadFromTemplate,
-                          icon: const Icon(Icons.layers_outlined, size: 16),
+                          icon: const Icon(Icons.layers_outlined, size: 17),
                           label: const Text('Isi dari Paket'),
                           style: OutlinedButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
+                            minimumSize: const Size(0, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: OutlinedButton.icon(
                           onPressed: _saveCurrentAsTemplate,
                           icon: const Icon(
                             Icons.bookmark_add_outlined,
-                            size: 16,
+                            size: 17,
                           ),
-                          label: const Text('Simpan jadi Paket'),
+                          label: const Text('Simpan Paket'),
                           style: OutlinedButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
+                            minimumSize: const Size(0, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
                           ),
                         ),
                       ),
@@ -791,443 +810,489 @@ class _SplitTransactionSheetState extends ConsumerState<SplitTransactionSheet> {
 
                 // Ringkasan Total vs Sisa
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-                  child: Container(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                  child: NeobankCard(
+                    color: statusBg,
+                    borderColor: statusColor.withValues(alpha: 0.28),
                     padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: statusColor.withValues(alpha: 0.4),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    radius: 16,
+                    child: Column(
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text('Total Target', style: tt.labelSmall),
-                            Text(
-                              CurrencyFormatter.format(_targetTotal),
-                              style: tt.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w800,
-                              ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Total Target',
+                                  style: tt.labelSmall?.copyWith(color: muted),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  CurrencyFormatter.format(_targetTotal),
+                                  style: tt.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  rem == 0
+                                      ? 'Status'
+                                      : (rem > 0
+                                            ? 'Sisa belum dibagi'
+                                            : 'Melebihi target'),
+                                  style: tt.labelSmall?.copyWith(
+                                    color: statusColor,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                if (rem == 0)
+                                  NeobankStatusPill(
+                                    label: 'Pas 100%',
+                                    color: statusColor,
+                                    icon: Icons.check_circle_outline_rounded,
+                                  )
+                                else
+                                  Text(
+                                    CurrencyFormatter.format(rem.abs()),
+                                    style: tt.titleMedium?.copyWith(
+                                      color: statusColor,
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                              ],
                             ),
                           ],
                         ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              rem == 0
-                                  ? 'Status'
-                                  : (rem > 0
-                                        ? 'Sisa belum dibagi'
-                                        : 'Melebihi'),
-                              style: tt.labelSmall?.copyWith(
-                                color: statusColor,
-                              ),
-                            ),
-                            Text(
-                              rem == 0
-                                  ? 'Pas 100%!'
-                                  : CurrencyFormatter.format(rem.abs()),
-                              style: tt.titleMedium?.copyWith(
-                                color: statusColor,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ],
+                        const SizedBox(height: 10),
+                        NeobankProgressBar(
+                          value: progress,
+                          color: statusColor,
+                          trackColor: AppColors.surface(context)
+                              .withValues(alpha: 0.45),
+                          height: 6,
                         ),
                       ],
                     ),
                   ),
                 ),
 
-                if (widget.existingDetail == null && wallets.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                    child: DropdownButtonFormField<int>(
-                      initialValue: _walletId,
-                      decoration: const InputDecoration(
-                        labelText: 'Dompet / Saku',
-                        isDense: true,
-                      ),
-                      items: [
-                        for (final wb in wallets)
-                          DropdownMenuItem(
-                            value: wb.wallet.id,
-                            child: Text(wb.wallet.name),
-                          ),
-                      ],
-                      onChanged: (v) => setState(() {
-                        _walletId = v;
-                        for (final r in _rows) {
-                          r.pocketId = null;
-                        }
-                      }),
-                    ),
-                  ),
-
-                // Nama Merchant / Toko (berlaku untuk semua item pecahan & diingat otomatis)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      TextField(
-                        controller: _merchantCtrl,
-                        focusNode: _merchantFocus,
-                        textCapitalization: TextCapitalization.words,
-                        onChanged: (_) => setState(() {}),
-                        decoration: InputDecoration(
-                          labelText: 'Nama merchant / toko (opsional)',
-                          hintText: 'Contoh: Indomaret, Warteg Bahari, Gojek',
-                          prefixIcon: const Icon(Icons.storefront_rounded),
-                          isDense: true,
-                          suffixIcon: _merchantCtrl.text.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.clear_rounded),
-                                  onPressed: () {
-                                    _merchantCtrl.clear();
-                                    setState(() {});
-                                  },
-                                )
-                              : null,
-                        ),
-                      ),
-                      if (_merchantSuggestions().isNotEmpty &&
-                          (_merchantFocused ||
-                              _merchantCtrl.text.trim().isEmpty)) ...[
-                        const SizedBox(height: 6),
-                        SizedBox(
-                          height: 36,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: _merchantSuggestions().length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(width: 6),
-                            itemBuilder: (_, mIdx) {
-                              final m = _merchantSuggestions()[mIdx];
-                              return ActionChip(
-                                visualDensity: VisualDensity.compact,
-                                avatar: Icon(
-                                  Icons.storefront_rounded,
-                                  size: 14,
-                                  color: cs.primary,
-                                ),
-                                label: Text(
-                                  m.displayMerchant,
-                                  style: tt.labelSmall,
-                                ),
-                                onPressed: () {
-                                  AppHaptics.selection(
-                                    ref.read(settingsProvider).hapticsEnabled,
-                                  );
-                                  setState(() {
-                                    _merchantCtrl.text = m.displayMerchant;
-                                    _merchantCtrl.selection =
-                                        TextSelection.collapsed(
-                                          offset: m.displayMerchant.length,
-                                        );
-                                  });
-                                },
-                              );
-                            },
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-
-                // Daftar Item Pecahan
+                // Daftar scroll: Dompet, Merchant, Item Pecahan
                 Expanded(
                   child: ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-                    itemCount: _rows.length + 1,
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                    itemCount: _rows.length + 2,
                     itemBuilder: (ctx, idx) {
-                      if (idx == _rows.length) {
+                      if (idx == 0) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (widget.existingDetail == null &&
+                                wallets.isNotEmpty) ...[
+                              DropdownButtonFormField<int>(
+                                initialValue: _walletId,
+                                decoration: const InputDecoration(
+                                  labelText: 'Dompet / Saku',
+                                  isDense: true,
+                                ),
+                                items: [
+                                  for (final wb in wallets)
+                                    DropdownMenuItem(
+                                      value: wb.wallet.id,
+                                      child: Text(wb.wallet.name),
+                                    ),
+                                ],
+                                onChanged: (v) => setState(() {
+                                  _walletId = v;
+                                  for (final r in _rows) {
+                                    r.pocketId = null;
+                                  }
+                                }),
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                            TextField(
+                              controller: _merchantCtrl,
+                              focusNode: _merchantFocus,
+                              textCapitalization: TextCapitalization.words,
+                              onChanged: (_) => setState(() {}),
+                              decoration: InputDecoration(
+                                labelText: 'Merchant / toko (opsional)',
+                                hintText:
+                                    'Contoh: Indomaret, Warteg Bahari, Gojek',
+                                prefixIcon: const Icon(
+                                  Icons.storefront_outlined,
+                                  size: 20,
+                                ),
+                                isDense: true,
+                                suffixIcon: _merchantCtrl.text.isNotEmpty
+                                    ? IconButton(
+                                        icon: const Icon(
+                                          Icons.close_rounded,
+                                          size: 18,
+                                        ),
+                                        onPressed: () {
+                                          _merchantCtrl.clear();
+                                          setState(() {});
+                                        },
+                                      )
+                                    : null,
+                              ),
+                            ),
+                            if (_merchantSuggestions().isNotEmpty &&
+                                (_merchantFocused ||
+                                    _merchantCtrl.text.trim().isEmpty)) ...[
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                height: 34,
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: _merchantSuggestions().length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(width: 6),
+                                  itemBuilder: (_, mIdx) {
+                                    final m = _merchantSuggestions()[mIdx];
+                                    return ActionChip(
+                                      visualDensity: VisualDensity.compact,
+                                      avatar: Icon(
+                                        Icons.storefront_outlined,
+                                        size: 14,
+                                        color: accent,
+                                      ),
+                                      label: Text(
+                                        m.displayMerchant,
+                                        style: tt.labelSmall,
+                                      ),
+                                      onPressed: () {
+                                        AppHaptics.selection(
+                                          ref
+                                              .read(settingsProvider)
+                                              .hapticsEnabled,
+                                        );
+                                        setState(() {
+                                          _merchantCtrl.text =
+                                              m.displayMerchant;
+                                          _merchantCtrl.selection =
+                                              TextSelection.collapsed(
+                                                offset:
+                                                    m.displayMerchant.length,
+                                              );
+                                        });
+                                      },
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 14),
+                          ],
+                        );
+                      }
+
+                      if (idx == _rows.length + 1) {
                         return Padding(
-                          padding: const EdgeInsets.only(top: 6),
+                          padding: const EdgeInsets.only(top: 4),
                           child: OutlinedButton.icon(
                             onPressed: _addRow,
-                            icon: const Icon(Icons.add_rounded),
+                            icon: const Icon(Icons.add_rounded, size: 18),
                             label: const Text('Tambah Item'),
                           ),
                         );
                       }
 
-                      final row = _rows[idx];
+                      final rowIdx = idx - 1;
+                      final row = _rows[rowIdx];
                       final suggestions = _suggestionsForRow(row);
                       final showSuggestions =
                           suggestions.isNotEmpty &&
-                          (_focusedRowIndex == idx ||
+                          (_focusedRowIndex == rowIdx ||
                               row.nameCtrl.text.trim().isEmpty);
 
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      'Item #${idx + 1}',
-                                      style: tt.labelLarge?.copyWith(
-                                        color: cs.primary,
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: NeobankCard(
+                          padding: const EdgeInsets.all(14),
+                          radius: 18,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  NeobankStatusPill(
+                                    label: 'Item #${rowIdx + 1}',
+                                  ),
+                                  if (_rows.length > 2)
+                                    IconButton(
+                                      tooltip: 'Hapus item',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: Icon(
+                                        Icons.close_rounded,
+                                        size: 18,
+                                        color: muted,
                                       ),
+                                      onPressed: () {
+                                        setState(() {
+                                          final removed = _rows.removeAt(
+                                            rowIdx,
+                                          );
+                                          removed.dispose();
+                                          if (_focusedRowIndex == rowIdx) {
+                                            _focusedRowIndex = null;
+                                          }
+                                        });
+                                      },
                                     ),
-                                    if (_rows.length > 2)
-                                      IconButton(
-                                        tooltip: 'Hapus item',
-                                        visualDensity: VisualDensity.compact,
-                                        icon: const Icon(
-                                          Icons.close_rounded,
-                                          size: 20,
-                                        ),
-                                        onPressed: () {
-                                          setState(() {
-                                            final removed = _rows.removeAt(idx);
-                                            removed.dispose();
-                                            if (_focusedRowIndex == idx) {
-                                              _focusedRowIndex = null;
-                                            }
-                                          });
-                                        },
-                                      ),
-                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: row.nameCtrl,
+                                focusNode: row.nameFocus,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                onChanged: (_) => setState(() {}),
+                                decoration: InputDecoration(
+                                  labelText: 'Nama item / produk',
+                                  hintText: rowIdx == 0
+                                      ? 'Contoh: Es Teh'
+                                      : 'Contoh: Nasi Ayam Geprek',
+                                  isDense: true,
                                 ),
-                                const SizedBox(height: 6),
-                                TextField(
-                                  controller: row.nameCtrl,
-                                  focusNode: row.nameFocus,
-                                  textCapitalization:
-                                      TextCapitalization.sentences,
-                                  onChanged: (_) => setState(() {}),
-                                  decoration: InputDecoration(
-                                    labelText: 'Nama item / produk',
-                                    hintText: idx == 0
-                                        ? 'Contoh: Es Teh'
-                                        : 'Contoh: Nasi Ayam Geprek',
-                                    isDense: true,
+                              ),
+                              if (showSuggestions) ...[
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  height: 34,
+                                  child: ListView.separated(
+                                    scrollDirection: Axis.horizontal,
+                                    itemCount: suggestions.length,
+                                    separatorBuilder: (_, _) =>
+                                        const SizedBox(width: 6),
+                                    itemBuilder: (_, sIdx) {
+                                      final item = suggestions[sIdx];
+                                      return ActionChip(
+                                        visualDensity: VisualDensity.compact,
+                                        label: Text(
+                                          item.lastAmount > 0
+                                              ? '${item.displayName} • ${CurrencyFormatter.formatCompact(item.lastAmount)}'
+                                              : item.displayName,
+                                          style: tt.labelSmall,
+                                        ),
+                                        onPressed: () => _applySuggestion(
+                                          row,
+                                          item,
+                                          walletPockets,
+                                        ),
+                                      );
+                                    },
                                   ),
                                 ),
-                                if (showSuggestions) ...[
-                                  const SizedBox(height: 8),
-                                  SizedBox(
-                                    height: 36,
-                                    child: ListView.separated(
-                                      scrollDirection: Axis.horizontal,
-                                      itemCount: suggestions.length,
-                                      separatorBuilder: (_, _) =>
-                                          const SizedBox(width: 6),
-                                      itemBuilder: (_, sIdx) {
-                                        final item = suggestions[sIdx];
-                                        return ActionChip(
+                              ],
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Container(
+                                    decoration: BoxDecoration(
+                                      color: AppColors.surfaceSubtle(context),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: AppColors.border(context),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          tooltip: 'Kurangi qty',
                                           visualDensity: VisualDensity.compact,
-                                          label: Text(
-                                            item.lastAmount > 0
-                                                ? '${item.displayName} • ${CurrencyFormatter.formatCompact(item.lastAmount)}'
-                                                : item.displayName,
-                                            style: tt.labelSmall,
+                                          constraints: const BoxConstraints(
+                                            minWidth: 32,
+                                            minHeight: 32,
                                           ),
-                                          onPressed: () => _applySuggestion(
-                                            row,
-                                            item,
-                                            walletPockets,
+                                          icon: const Icon(
+                                            Icons.remove_rounded,
+                                            size: 16,
                                           ),
-                                        );
-                                      },
+                                          onPressed: row.quantity > 1
+                                              ? () => setState(
+                                                  () => row.setQuantity(
+                                                    row.quantity - 1,
+                                                  ),
+                                                )
+                                              : null,
+                                        ),
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 4,
+                                          ),
+                                          child: Text(
+                                            '${row.quantity}x',
+                                            style: tt.labelLarge?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                              color: accent,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Tambah qty',
+                                          visualDensity: VisualDensity.compact,
+                                          constraints: const BoxConstraints(
+                                            minWidth: 32,
+                                            minHeight: 32,
+                                          ),
+                                          icon: const Icon(
+                                            Icons.add_rounded,
+                                            size: 16,
+                                          ),
+                                          onPressed: () => setState(
+                                            () => row.setQuantity(
+                                              row.quantity + 1,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: row.unitPriceCtrl,
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: [
+                                        ThousandsSeparatorInputFormatter(),
+                                      ],
+                                      onChanged: (_) =>
+                                          setState(row.syncFromUnitPrice),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Harga / item',
+                                        prefixText: 'Rp ',
+                                        isDense: true,
+                                      ),
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: 10),
-                                Row(
-                                  children: [
-                                    Container(
-                                      decoration: BoxDecoration(
-                                        color: cs.surfaceContainerHighest
-                                            .withValues(alpha: 0.55),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          IconButton(
-                                            tooltip: 'Kurangi qty',
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            constraints: const BoxConstraints(
-                                              minWidth: 30,
-                                              minHeight: 30,
-                                            ),
-                                            icon: const Icon(
-                                              Icons.remove_rounded,
-                                              size: 16,
-                                            ),
-                                            onPressed: row.quantity > 1
-                                                ? () => setState(
-                                                    () => row.setQuantity(
-                                                      row.quantity - 1,
-                                                    ),
-                                                  )
-                                                : null,
-                                          ),
-                                          Text(
-                                            '${row.quantity}x',
-                                            style: tt.labelLarge?.copyWith(
-                                              fontWeight: FontWeight.w800,
-                                              color: cs.primary,
-                                            ),
-                                          ),
-                                          IconButton(
-                                            tooltip: 'Tambah qty',
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            constraints: const BoxConstraints(
-                                              minWidth: 30,
-                                              minHeight: 30,
-                                            ),
-                                            icon: const Icon(
-                                              Icons.add_rounded,
-                                              size: 16,
-                                            ),
-                                            onPressed: () => setState(
-                                              () => row.setQuantity(
-                                                row.quantity + 1,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: row.amountCtrl,
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: [
+                                        ThousandsSeparatorInputFormatter(),
+                                      ],
+                                      onChanged: (_) =>
+                                          setState(row.syncFromTotal),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Total item',
+                                        prefixText: 'Rp ',
+                                        hintText: '15.000',
+                                        isDense: true,
                                       ),
                                     ),
+                                  ),
+                                  if (rem > 0) ...[
                                     const SizedBox(width: 8),
-                                    Expanded(
-                                      child: TextField(
-                                        controller: row.unitPriceCtrl,
-                                        keyboardType: TextInputType.number,
-                                        inputFormatters: [
-                                          ThousandsSeparatorInputFormatter(),
-                                        ],
-                                        onChanged: (_) =>
-                                            setState(row.syncFromUnitPrice),
-                                        decoration: const InputDecoration(
-                                          labelText: 'Harga / item',
-                                          prefixText: 'Rp ',
-                                          isDense: true,
+                                    FilledButton.tonal(
+                                      style: FilledButton.styleFrom(
+                                        minimumSize: const Size(0, 44),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
                                         ),
                                       ),
+                                      onPressed: () => _fillRemaining(row),
+                                      child: const Text('Isi sisa'),
                                     ),
                                   ],
-                                ),
-                                const SizedBox(height: 8),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: TextField(
-                                        controller: row.amountCtrl,
-                                        keyboardType: TextInputType.number,
-                                        inputFormatters: [
-                                          ThousandsSeparatorInputFormatter(),
-                                        ],
-                                        onChanged: (_) =>
-                                            setState(row.syncFromTotal),
-                                        decoration: const InputDecoration(
-                                          labelText: 'Total item',
-                                          prefixText: 'Rp ',
-                                          hintText: '15.000',
-                                          isDense: true,
-                                        ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: DropdownButtonFormField<int?>(
+                                      initialValue:
+                                          categories.any(
+                                            (c) => c.id == row.categoryId,
+                                          )
+                                          ? row.categoryId
+                                          : (categories.isNotEmpty
+                                                ? categories.first.id
+                                                : null),
+                                      isExpanded: true,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Kategori',
+                                        isDense: true,
                                       ),
+                                      items: [
+                                        for (final c in categories)
+                                          DropdownMenuItem<int?>(
+                                            value: c.id,
+                                            child: Text(
+                                              c.name,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                      ],
+                                      onChanged: (v) =>
+                                          setState(() => row.categoryId = v),
                                     ),
-                                    if (rem > 0) ...[
-                                      const SizedBox(width: 8),
-                                      FilledButton.tonal(
-                                        onPressed: () => _fillRemaining(row),
-                                        child: const Text('Isi sisa'),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
-                                Row(
-                                  children: [
+                                  ),
+                                  if (walletPockets.isNotEmpty) ...[
+                                    const SizedBox(width: 8),
                                     Expanded(
                                       child: DropdownButtonFormField<int?>(
                                         initialValue:
-                                            categories.any(
-                                              (c) => c.id == row.categoryId,
+                                            walletPockets.any(
+                                              (p) =>
+                                                  p.pocket.id == row.pocketId,
                                             )
-                                            ? row.categoryId
-                                            : (categories.isNotEmpty
-                                                  ? categories.first.id
-                                                  : null),
+                                            ? row.pocketId
+                                            : null,
                                         isExpanded: true,
                                         decoration: const InputDecoration(
-                                          labelText: 'Kategori',
+                                          labelText: 'Pos Budget',
                                           isDense: true,
                                         ),
                                         items: [
-                                          for (final c in categories)
+                                          const DropdownMenuItem<int?>(
+                                            value: null,
+                                            child: Text('Saldo Bebas'),
+                                          ),
+                                          for (final p in walletPockets)
                                             DropdownMenuItem<int?>(
-                                              value: c.id,
+                                              value: p.pocket.id,
                                               child: Text(
-                                                c.name,
+                                                p.pocket.name,
                                                 overflow: TextOverflow.ellipsis,
                                               ),
                                             ),
                                         ],
                                         onChanged: (v) =>
-                                            setState(() => row.categoryId = v),
+                                            setState(() => row.pocketId = v),
                                       ),
                                     ),
-                                    if (walletPockets.isNotEmpty) ...[
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: DropdownButtonFormField<int?>(
-                                          initialValue:
-                                              walletPockets.any(
-                                                (p) =>
-                                                    p.pocket.id == row.pocketId,
-                                              )
-                                              ? row.pocketId
-                                              : null,
-                                          isExpanded: true,
-                                          decoration: const InputDecoration(
-                                            labelText: 'Pos Budget',
-                                            isDense: true,
-                                          ),
-                                          items: [
-                                            const DropdownMenuItem<int?>(
-                                              value: null,
-                                              child: Text('Saldo Bebas'),
-                                            ),
-                                            for (final p in walletPockets)
-                                              DropdownMenuItem<int?>(
-                                                value: p.pocket.id,
-                                                child: Text(
-                                                  p.pocket.name,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                              ),
-                                          ],
-                                          onChanged: (v) =>
-                                              setState(() => row.pocketId = v),
-                                        ),
-                                      ),
-                                    ],
                                   ],
-                                ),
-                              ],
-                            ),
+                                ],
+                              ),
+                            ],
                           ),
                         ),
                       );
@@ -1239,20 +1304,18 @@ class _SplitTransactionSheetState extends ConsumerState<SplitTransactionSheet> {
                 SafeArea(
                   top: false,
                   child: Container(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
                     decoration: BoxDecoration(
-                      color: Theme.of(context).scaffoldBackgroundColor,
+                      color: AppColors.surface(context),
                       border: Border(
-                        top: BorderSide(
-                          color: cs.outlineVariant.withValues(alpha: 0.4),
-                        ),
+                        top: BorderSide(color: AppColors.border(context)),
                       ),
                     ),
                     child: SizedBox(
                       width: double.infinity,
                       child: FilledButton.icon(
                         onPressed: _saving ? null : _save,
-                        icon: const Icon(Icons.call_split_rounded),
+                        icon: const Icon(Icons.call_split_rounded, size: 19),
                         label: Text(
                           'Simpan Pecahan (${CurrencyFormatter.format(_allocatedSum)})',
                         ),

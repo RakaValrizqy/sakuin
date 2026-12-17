@@ -13,6 +13,7 @@ import 'package:sakuin/core/utils/quick_input_parser.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/attachment_picker_card.dart';
 import 'package:sakuin/core/widgets/category_icon.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/core/widgets/nominal_shortcut_bar.dart';
 import 'package:sakuin/features/category/category_form_sheet.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
@@ -225,42 +226,40 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
     final choice = await showModalBottomSheet<String>(
       context: context,
       useSafeArea: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Pakai Paket "${picked.template.name}"',
-              style: Theme.of(ctx).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '${picked.items.length} item (${picked.totalQuantity} qty) • Total ${CurrencyFormatter.format(picked.totalAmount)}',
-              style: Theme.of(ctx).textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => Navigator.pop(ctx, 'customize'),
-                    icon: const Icon(Icons.tune_rounded, size: 18),
-                    label: const Text('Sesuaikan Item'),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              NeobankSheetHeader(
+                title: 'Pakai Paket "${picked.template.name}"',
+                subtitle:
+                    '${picked.items.length} item (${picked.totalQuantity} qty) • Total ${CurrencyFormatter.format(picked.totalAmount)}',
+                padding: const EdgeInsets.only(bottom: 16),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.pop(ctx, 'customize'),
+                      icon: const Icon(Icons.tune_rounded, size: 18),
+                      label: const Text('Sesuaikan'),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () => Navigator.pop(ctx, 'apply'),
-                    icon: const Icon(Icons.bolt_rounded, size: 18),
-                    label: const Text('Catat Langsung'),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => Navigator.pop(ctx, 'apply'),
+                      icon: const Icon(Icons.bolt_rounded, size: 18),
+                      label: const Text('Catat Langsung'),
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ],
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -302,7 +301,7 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Paket "${picked.template.name}" (${CurrencyFormatter.format(picked.totalAmount)}) berhasil dicatat!',
+            'Paket "${picked.template.name}" (${CurrencyFormatter.format(picked.totalAmount)}) berhasil dicatat',
           ),
         ),
       );
@@ -563,45 +562,46 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
   Future<void> _pickAllCategories() async {
     final selected = await showModalBottomSheet<int>(
       context: context,
-      builder: (ctx) => ListView(
-        padding: const EdgeInsets.all(16),
-        shrinkWrap: true,
-        children: [
-          Row(
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text(
-                  'Pilih Kategori',
-                  style: Theme.of(ctx).textTheme.titleLarge,
+              NeobankSheetHeader(
+                title: 'Pilih Kategori',
+                trailing: TextButton.icon(
+                  onPressed: () => Navigator.pop(ctx, -1),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Tambah'),
                 ),
               ),
-              TextButton.icon(
-                onPressed: () => Navigator.pop(ctx, -1),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Tambah'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final cat in _orderedCategories)
-                ChoiceChip(
-                  avatar: Icon(
-                    AppIcons.fromKey(cat.icon),
-                    size: 18,
-                    color: Color(cat.color),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final cat in _orderedCategories)
+                        ChoiceChip(
+                          avatar: Icon(
+                            AppIcons.fromKey(cat.icon),
+                            size: 17,
+                            color: Color(cat.color),
+                          ),
+                          label: Text(cat.name),
+                          selected: _categoryId == cat.id,
+                          onSelected: (_) => Navigator.pop(ctx, cat.id),
+                        ),
+                    ],
                   ),
-                  label: Text(cat.name),
-                  selected: _categoryId == cat.id,
-                  onSelected: (_) => Navigator.pop(ctx, cat.id),
                 ),
+              ),
             ],
           ),
-          const SizedBox(height: 16),
-        ],
+        ),
       ),
     );
     if (selected == -1) {
@@ -729,6 +729,9 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
             )
             .length;
     final openTrustFunds = ref.watch(openTrustFundsProvider);
+    final hasTemplates =
+        (ref.watch(transactionTemplatesProvider).valueOrNull ?? const [])
+            .isNotEmpty;
     final haptics = ref.watch(settingsProvider.select((s) => s.hapticsEnabled));
 
     if (_walletId == null && wallets.isNotEmpty) {
@@ -761,17 +764,30 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
       _toPocketId = null;
     }
 
-    final cs = Theme.of(context).colorScheme;
+    final isDark = AppColors.isDark(context);
     final tt = Theme.of(context).textTheme;
+    final muted = AppColors.textMuted(context);
+    final primaryAccent = AppColors.accent(context);
     final accentColor = _type == 'expense'
         ? AppColors.expense(context)
         : (_type == 'income'
               ? AppColors.income(context)
               : AppColors.transfer(context));
+    final accentTint = _type == 'expense'
+        ? AppColors.expenseContainer(context)
+        : (_type == 'income'
+              ? AppColors.incomeContainer(context)
+              : AppColors.transferContainer(context));
+    final onActionButton = isDark
+        ? (_type == 'income'
+              ? AppColors.onAccentDark
+              : (_type == 'expense'
+                    ? const Color(0xFF28050D)
+                    : const Color(0xFF071A38)))
+        : Colors.white;
 
     final isEdit = widget.existing != null;
     final top5Categories = _orderedCategories.take(5).toList();
-    // Jika kategori terpilih tidak ada di top 5, tampilkan juga di baris chip
     if (_categoryId != null &&
         !top5Categories.any((c) => c.id == _categoryId)) {
       final selectedCat = _orderedCategories
@@ -789,117 +805,96 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
     final selectedKey = AppDateUtils.toDayKey(_occurredAt);
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: AppColors.surface(context),
       body: Column(
         children: [
-          // Header bar
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: Row(
+          // Drag handle halus + NeobankSheetHeader
+          const SizedBox(height: 10),
+          Container(
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(
+              color: AppColors.borderStrong(context),
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+          NeobankSheetHeader(
+            title: isEdit ? 'Edit Transaksi' : 'Catat Transaksi',
+            padding: const EdgeInsets.fromLTRB(20, 12, 14, 12),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
-                  tooltip: 'Tutup',
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-                Expanded(
-                  child: Text(
-                    isEdit ? 'Edit Transaksi' : 'Catat Transaksi',
-                    style: tt.titleLarge,
-                  ),
-                ),
-                if (!isEdit) ...[
-                  if ((ref.watch(transactionTemplatesProvider).valueOrNull ??
-                          const [])
-                      .isNotEmpty)
-                    IconButton(
-                      tooltip: 'Pakai Paket Transaksi',
-                      icon: const Icon(Icons.layers_outlined),
-                      onPressed: _applyTemplateFromForm,
+                if (!isEdit && hasTemplates)
+                  IconButton(
+                    tooltip: 'Pakai Paket Transaksi',
+                    icon: Icon(
+                      Icons.layers_outlined,
+                      size: 20,
+                      color: primaryAccent,
                     ),
+                    onPressed: _applyTemplateFromForm,
+                  ),
+                if (!isEdit)
                   TextButton.icon(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
                     onPressed: _repeatLastTransaction,
-                    icon: const Icon(Icons.history_rounded, size: 18),
+                    icon: const Icon(Icons.history_rounded, size: 17),
                     label: const Text('Ulangi'),
                   ),
-                ],
+                const SizedBox(width: 2),
+                Material(
+                  color: AppColors.surfaceSubtle(context),
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => Navigator.of(context).pop(),
+                    child: SizedBox(
+                      width: 34,
+                      height: 34,
+                      child: Icon(Icons.close_rounded, size: 18, color: muted),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
 
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
               children: [
-                // 1. Tipe Transaksi (Segmented)
-                SegmentedButton<String>(
-                  showSelectedIcon: false,
-                  segments: [
-                    ButtonSegment(
-                      value: 'expense',
-                      label: Text(
-                        'Pengeluaran',
-                        style: TextStyle(
-                          color: _type == 'expense'
-                              ? AppColors.expense(context)
-                              : null,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    ButtonSegment(
-                      value: 'income',
-                      label: Text(
-                        'Pemasukan',
-                        style: TextStyle(
-                          color: _type == 'income'
-                              ? AppColors.income(context)
-                              : null,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    ButtonSegment(
-                      value: 'transfer',
-                      label: Text(
-                        'Transfer',
-                        style: TextStyle(
-                          color: _type == 'transfer'
-                              ? AppColors.transfer(context)
-                              : null,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                  selected: {_type},
-                  onSelectionChanged: (set) {
+                // 1. Pemilih Tipe Transaksi (Neobank pill switcher)
+                _TypeSegmentedBar(
+                  selected: _type,
+                  onChanged: (next) {
                     AppHaptics.selection(haptics);
-                    setState(() => _type = set.first);
+                    setState(() => _type = next);
                     _loadCategories();
                     _loadSuggestions(_itemCtrl.text);
                     _loadMerchantSuggestions(_merchantCtrl.text);
                   },
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
 
-                // 2. Input Nominal langsung memakai Numpad bawaan HP + Bar Shortcut (rb / jt / +10 rb)
-                Container(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                  decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: accentColor.withValues(alpha: 0.45),
-                      width: 1.4,
-                    ),
+                // 2. Kartu Nominal tenang dengan aksen semantik
+                NeobankCard(
+                  color: accentTint.withValues(alpha: isDark ? 0.65 : 0.72),
+                  borderColor: accentColor.withValues(
+                    alpha: isDark ? 0.30 : 0.22,
                   ),
+                  padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'Nominal',
-                        style: tt.labelMedium?.copyWith(color: accentColor),
+                        style: tt.labelMedium?.copyWith(
+                          color: accentColor,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                       TextField(
                         controller: _amountCtrl,
@@ -912,29 +907,31 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                         keyboardType: TextInputType.number,
                         inputFormatters: [ThousandsSeparatorInputFormatter()],
                         textAlign: TextAlign.right,
-                        style: tt.headlineMedium?.copyWith(
+                        style: tt.displaySmall?.copyWith(
                           fontSize: 30,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w600,
                           color: accentColor,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                         decoration: InputDecoration(
                           prefixText: 'Rp ',
                           prefixStyle: tt.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: accentColor.withValues(alpha: 0.8),
+                            fontWeight: FontWeight.w600,
+                            color: accentColor.withValues(alpha: 0.75),
                           ),
                           hintText: '0',
-                          hintStyle: tt.headlineMedium?.copyWith(
+                          hintStyle: tt.displaySmall?.copyWith(
                             fontSize: 30,
-                            fontWeight: FontWeight.w800,
-                            color: accentColor.withValues(alpha: 0.35),
+                            fontWeight: FontWeight.w600,
+                            color: accentColor.withValues(alpha: 0.30),
                           ),
                           border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
                           filled: false,
                           isDense: true,
                           contentPadding: const EdgeInsets.symmetric(
-                            vertical: 4,
+                            vertical: 6,
                           ),
                         ),
                         onChanged: (_) => _onTotalAmountChanged(),
@@ -946,16 +943,20 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                         onChanged: _onTotalAmountChanged,
                       ),
                       if (_type != 'transfer') ...[
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         Row(
                           children: [
                             Container(
                               decoration: BoxDecoration(
-                                color: cs.surface.withValues(alpha: 0.72),
+                                color: AppColors.surface(context)
+                                    .withValues(alpha: 0.90),
                                 borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: AppColors.border(context),
+                                ),
                               ),
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
+                                horizontal: 2,
                                 vertical: 2,
                               ),
                               child: Row(
@@ -965,12 +966,12 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                                     tooltip: 'Kurangi qty',
                                     visualDensity: VisualDensity.compact,
                                     constraints: const BoxConstraints(
-                                      minWidth: 32,
-                                      minHeight: 32,
+                                      minWidth: 34,
+                                      minHeight: 34,
                                     ),
                                     icon: const Icon(
                                       Icons.remove_rounded,
-                                      size: 18,
+                                      size: 17,
                                     ),
                                     onPressed: _quantity > 1
                                         ? () {
@@ -986,8 +987,11 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                                     child: Text(
                                       '${_quantity}x',
                                       style: tt.titleSmall?.copyWith(
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w600,
                                         color: accentColor,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
                                       ),
                                     ),
                                   ),
@@ -995,12 +999,12 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                                     tooltip: 'Tambah qty',
                                     visualDensity: VisualDensity.compact,
                                     constraints: const BoxConstraints(
-                                      minWidth: 32,
-                                      minHeight: 32,
+                                      minWidth: 34,
+                                      minHeight: 34,
                                     ),
                                     icon: const Icon(
                                       Icons.add_rounded,
-                                      size: 18,
+                                      size: 17,
                                     ),
                                     onPressed: () {
                                       AppHaptics.selection(haptics);
@@ -1020,10 +1024,16 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                                 ],
                                 onChanged: (_) => _onUnitPriceChanged(),
                                 style: tt.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                                 decoration: InputDecoration(
                                   isDense: true,
+                                  filled: true,
+                                  fillColor: AppColors.surface(context)
+                                      .withValues(alpha: 0.90),
                                   labelText: 'Harga / item',
                                   prefixText: 'Rp ',
                                   hintText: _parsedAmount > 0
@@ -1033,8 +1043,8 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                                         )
                                       : '0',
                                   contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 8,
+                                    horizontal: 12,
+                                    vertical: 11,
                                   ),
                                 ),
                               ),
@@ -1045,9 +1055,9 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 18),
 
-                // 3. Nama Item + Autocomplete Item Memory (untuk Pengeluaran / Pemasukan)
+                // 3. Nama Item + Autocomplete Item Memory (Pengeluaran / Pemasukan)
                 if (_type != 'transfer') ...[
                   TextField(
                     controller: _itemCtrl,
@@ -1055,12 +1065,12 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                     textCapitalization: TextCapitalization.sentences,
                     onChanged: _loadSuggestions,
                     decoration: InputDecoration(
-                      labelText: 'Nama item (opsional, diingat otomatis)',
+                      labelText: 'Nama item (opsional)',
                       hintText: 'Contoh: Ayam goreng, Kopi susu, Bensin',
-                      prefixIcon: const Icon(Icons.bolt_rounded),
+                      prefixIcon: const Icon(Icons.receipt_outlined, size: 20),
                       suffixIcon: _itemCtrl.text.isNotEmpty
                           ? IconButton(
-                              icon: const Icon(Icons.clear_rounded),
+                              icon: const Icon(Icons.close_rounded, size: 18),
                               onPressed: () {
                                 _itemCtrl.clear();
                                 _loadSuggestions('');
@@ -1071,30 +1081,26 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                     ),
                   ),
                   if (_suggestions.isNotEmpty) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     SizedBox(
-                      height: 44,
+                      height: 36,
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         itemCount: _suggestions.length,
                         separatorBuilder: (_, _) => const SizedBox(width: 8),
                         itemBuilder: (_, idx) {
                           final item = _suggestions[idx];
-                          return ActionChip(
-                            avatar: Icon(
-                              item.isPinned
-                                  ? Icons.push_pin_rounded
-                                  : Icons.auto_awesome_rounded,
-                              size: 16,
-                              color: cs.primary,
-                            ),
-                            label: Text(
+                          final label =
                               item.lastMerchantName != null &&
-                                      item.lastMerchantName!.trim().isNotEmpty
-                                  ? '${item.displayName} • ${item.lastMerchantName} • ${CurrencyFormatter.formatCompact(item.lastAmount)}'
-                                  : '${item.displayName} • ${CurrencyFormatter.formatCompact(item.lastAmount)}',
-                            ),
-                            onPressed: () => _applyItemSuggestion(item),
+                                  item.lastMerchantName!.trim().isNotEmpty
+                              ? '${item.displayName} • ${item.lastMerchantName} • ${CurrencyFormatter.formatCompact(item.lastAmount)}'
+                              : '${item.displayName} • ${CurrencyFormatter.formatCompact(item.lastAmount)}';
+                          return _SuggestionChip(
+                            icon: item.isPinned
+                                ? Icons.push_pin_rounded
+                                : Icons.history_rounded,
+                            label: label,
+                            onTap: () => _applyItemSuggestion(item),
                           );
                         },
                       ),
@@ -1102,7 +1108,7 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                   ],
                   const SizedBox(height: 12),
 
-                  // 3b. Nama Merchant / Toko + Autocomplete Pasangan Otomatis
+                  // 3b. Nama Merchant / Toko + Autocomplete
                   TextField(
                     controller: _merchantCtrl,
                     focusNode: _merchantFocus,
@@ -1110,15 +1116,18 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                     onChanged: _loadMerchantSuggestions,
                     decoration: InputDecoration(
                       labelText: _type == 'expense'
-                          ? 'Nama merchant / toko (opsional)'
+                          ? 'Merchant / tempat (opsional)'
                           : 'Sumber / pengirim (opsional)',
                       hintText: _type == 'expense'
                           ? 'Contoh: Indomaret, Kopi Kenangan, Gojek'
                           : 'Contoh: Kantor, Orang tua, Klien',
-                      prefixIcon: const Icon(Icons.storefront_rounded),
+                      prefixIcon: const Icon(
+                        Icons.storefront_outlined,
+                        size: 20,
+                      ),
                       suffixIcon: _merchantCtrl.text.isNotEmpty
                           ? IconButton(
-                              icon: const Icon(Icons.clear_rounded),
+                              icon: const Icon(Icons.close_rounded, size: 18),
                               onPressed: () {
                                 _merchantCtrl.clear();
                                 _loadMerchantSuggestions('');
@@ -1129,9 +1138,9 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                     ),
                   ),
                   if (_merchantSuggestions.isNotEmpty) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     SizedBox(
-                      height: 44,
+                      height: 36,
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         itemCount: _merchantSuggestions.length,
@@ -1148,24 +1157,20 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                               CurrencyFormatter.formatCompact(m.lastAmount),
                             );
                           }
-                          return ActionChip(
-                            avatar: Icon(
-                              Icons.storefront_rounded,
-                              size: 16,
-                              color: cs.primary,
-                            ),
-                            label: Text(parts.join(' • ')),
-                            onPressed: () => _applyMerchantSuggestion(m),
+                          return _SuggestionChip(
+                            icon: Icons.storefront_outlined,
+                            label: parts.join(' • '),
+                            onTap: () => _applyMerchantSuggestion(m),
                           );
                         },
                       ),
                     ),
                   ],
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 20),
 
-                  // 4. Kategori (Top 5 terpakai terbaru + Lainnya...)
+                  // 4. Kategori (Top 5 terbaru + Lainnya + Tambah)
                   Text('Kategori', style: tt.labelMedium),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
@@ -1174,7 +1179,7 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                         ChoiceChip(
                           avatar: Icon(
                             AppIcons.fromKey(cat.icon),
-                            size: 18,
+                            size: 17,
                             color: Color(cat.color),
                           ),
                           label: Text(cat.name),
@@ -1186,27 +1191,28 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                         ),
                       if (_orderedCategories.length > 5)
                         ActionChip(
-                          avatar: const Icon(Icons.apps_rounded, size: 18),
-                          label: const Text('Lainnya...'),
+                          avatar: const Icon(Icons.apps_rounded, size: 17),
+                          label: const Text('Lainnya'),
                           onPressed: _pickAllCategories,
                         ),
                       ActionChip(
                         avatar: Icon(
                           Icons.add_rounded,
-                          size: 18,
-                          color: cs.primary,
+                          size: 17,
+                          color: primaryAccent,
                         ),
-                        label: const Text('Tambah Kategori'),
+                        label: const Text('Tambah'),
                         onPressed: _createCategory,
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 20),
                 ],
 
-                // 5. Dompet (chip) — atau Dari/Ke Dompet + Biaya Admin untuk Transfer
+                // 5. Dompet / Saku — atau Dari/Ke Dompet + Biaya Admin untuk Transfer
                 if (wallets.isEmpty)
-                  Card(
+                  NeobankCard(
+                    padding: EdgeInsets.zero,
                     child: ListTile(
                       leading: const Icon(
                         Icons.account_balance_wallet_outlined,
@@ -1220,7 +1226,7 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                   )
                 else if (_type != 'transfer') ...[
                   Text('Dompet / Saku', style: tt.labelMedium),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
@@ -1231,7 +1237,7 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                             iconKey: wb.wallet.icon,
                             colorValue: wb.wallet.color,
                             size: 24,
-                            iconSize: 14,
+                            iconSize: 13,
                           ),
                           label: Text(wb.wallet.name),
                           selected: _walletId == wb.wallet.id,
@@ -1248,79 +1254,84 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                       !isEdit &&
                       openReceivablesCount > 0 &&
                       _walletId != null) ...[
-                    const SizedBox(height: 12),
-                    Card(
-                      color: cs.secondaryContainer.withValues(alpha: 0.4),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.handshake_outlined,
-                              color: cs.primary,
-                              size: 20,
+                    const SizedBox(height: 14),
+                    NeobankCard(
+                      color: AppColors.accentSoft(context),
+                      borderColor: primaryAccent.withValues(alpha: 0.25),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      radius: 16,
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.handshake_outlined,
+                            color: primaryAccent,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Pelunasan hutang orang lain?',
+                                  style: tt.labelLarge?.copyWith(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '$openReceivablesCount piutang aktif — potong otomatis tanpa dobel pemasukan',
+                                  style: tt.bodySmall?.copyWith(color: muted),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Pelunasan hutang orang lain?',
-                                    style: tt.labelLarge?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  Text(
-                                    '$openReceivablesCount piutang aktif — potong otomatis tanpa dobel hitung pemasukan',
-                                    style: tt.bodySmall?.copyWith(
-                                      color: cs.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.tonal(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 38),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            FilledButton.tonal(
-                              onPressed: () async {
-                                final amt = _parsedAmount;
-                                if (amt <= 0) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        'Isi nominal transfer masuk dulu',
-                                      ),
+                            onPressed: () async {
+                              final amt = _parsedAmount;
+                              if (amt <= 0) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Isi nominal transfer masuk dulu',
                                     ),
-                                  );
-                                  return;
-                                }
-                                final walletName = wallets
-                                    .where((w) => w.wallet.id == _walletId)
-                                    .firstOrNull
-                                    ?.wallet
-                                    .name;
-                                final res = await showSettleDebtFromIncomeSheet(
-                                  context,
-                                  incomingAmount: amt,
-                                  initialWalletId: _walletId!,
-                                  occurredAt: _occurredAt,
-                                  senderHint:
-                                      _merchantCtrl.text.trim().isNotEmpty
-                                      ? _merchantCtrl.text.trim()
-                                      : _itemCtrl.text.trim(),
-                                  bankName: walletName,
+                                  ),
                                 );
-                                if (res != null && context.mounted) {
-                                  Navigator.of(context).pop(true);
-                                }
-                              },
-                              child: const Text('Lunasin'),
-                            ),
-                          ],
-                        ),
+                                return;
+                              }
+                              final walletName = wallets
+                                  .where((w) => w.wallet.id == _walletId)
+                                  .firstOrNull
+                                  ?.wallet
+                                  .name;
+                              final res = await showSettleDebtFromIncomeSheet(
+                                context,
+                                incomingAmount: amt,
+                                initialWalletId: _walletId!,
+                                occurredAt: _occurredAt,
+                                senderHint: _merchantCtrl.text.trim().isNotEmpty
+                                    ? _merchantCtrl.text.trim()
+                                    : _itemCtrl.text.trim(),
+                                bankName: walletName,
+                              );
+                              if (res != null && context.mounted) {
+                                Navigator.of(context).pop(true);
+                              }
+                            },
+                            child: const Text('Lunasin'),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -1328,75 +1339,81 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                       _type != 'transfer' &&
                       openTrustFunds.isNotEmpty) ...[
                     const SizedBox(height: 12),
-                    Card(
-                      color: cs.secondaryContainer.withValues(alpha: 0.45),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.card_travel_rounded, color: cs.primary),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Transaksi Dana Titipan?',
-                                    style: tt.labelLarge?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                    NeobankCard(
+                      color: AppColors.surfaceSubtle(context),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      radius: 16,
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.card_travel_rounded,
+                            color: primaryAccent,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Transaksi Dana Titipan?',
+                                  style: tt.labelLarge?.copyWith(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
                                   ),
-                                  Text(
-                                    '${openTrustFunds.length} titipan aktif — saldo dompet tetap update tanpa masuk laporan pribadi',
-                                    style: tt.bodySmall?.copyWith(
-                                      color: cs.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${openTrustFunds.length} titipan aktif — saldo dompet update tanpa masuk laporan pribadi',
+                                  style: tt.bodySmall?.copyWith(color: muted),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.tonal(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 38),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            FilledButton.tonal(
-                              onPressed: () async {
-                                final amt = _parsedAmount;
-                                final saved = await showRecordToTrustFundSheet(
-                                  context,
-                                  initialEntryType: _type == 'income'
-                                      ? 'deposit'
-                                      : 'spend',
-                                  initialAmount: amt > 0 ? amt : null,
-                                  initialWalletId: _walletId,
-                                  initialTitle: _itemCtrl.text.trim(),
-                                  initialMerchantName: _merchantCtrl.text
-                                      .trim(),
-                                  initialNote: _noteCtrl.text.trim(),
-                                  initialOccurredAt: _occurredAt,
-                                );
-                                if (saved == true && context.mounted) {
-                                  Navigator.of(context).pop(true);
-                                }
-                              },
-                              child: Text(
-                                _type == 'income' ? 'Masuk' : 'Pakai',
-                              ),
-                            ),
-                          ],
-                        ),
+                            onPressed: () async {
+                              final amt = _parsedAmount;
+                              final saved = await showRecordToTrustFundSheet(
+                                context,
+                                initialEntryType: _type == 'income'
+                                    ? 'deposit'
+                                    : 'spend',
+                                initialAmount: amt > 0 ? amt : null,
+                                initialWalletId: _walletId,
+                                initialTitle: _itemCtrl.text.trim(),
+                                initialMerchantName: _merchantCtrl.text.trim(),
+                                initialNote: _noteCtrl.text.trim(),
+                                initialOccurredAt: _occurredAt,
+                              );
+                              if (saved == true && context.mounted) {
+                                Navigator.of(context).pop(true);
+                              }
+                            },
+                            child: Text(_type == 'income' ? 'Masuk' : 'Pakai'),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                   if (walletPockets.isNotEmpty) ...[
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 18),
                     Text(
                       _type == 'income' && !isEdit
                           ? 'Alokasi Pos Budget Global'
                           : 'Pos Budget Global (opsional)',
                       style: tt.labelMedium,
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -1406,7 +1423,7 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                             avatar: Icon(
                               Icons.pie_chart_rounded,
                               size: 16,
-                              color: cs.primary,
+                              color: primaryAccent,
                             ),
                             label: const Text('Bagi per Persentase (%)'),
                             selected:
@@ -1460,7 +1477,7 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                       ],
                     ),
                     if (_type == 'income' && isEdit && _parsedAmount > 0) ...[
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       OutlinedButton.icon(
                         onPressed: () async {
                           final walletName =
@@ -1488,13 +1505,19 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                   ],
                 ] else ...[
                   Text('Dari Dompet', style: tt.labelMedium),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
                       for (final wb in wallets)
                         ChoiceChip(
+                          avatar: CategoryIconBadge(
+                            iconKey: wb.wallet.icon,
+                            colorValue: wb.wallet.color,
+                            size: 24,
+                            iconSize: 13,
+                          ),
                           label: Text(wb.wallet.name),
                           selected: _walletId == wb.wallet.id,
                           onSelected: (_) {
@@ -1504,15 +1527,21 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
                   Text('Ke Dompet', style: tt.labelMedium),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
                       for (final wb in wallets)
                         ChoiceChip(
+                          avatar: CategoryIconBadge(
+                            iconKey: wb.wallet.icon,
+                            colorValue: wb.wallet.color,
+                            size: 24,
+                            iconSize: 13,
+                          ),
                           label: Text(wb.wallet.name),
                           selected: _toWalletId == wb.wallet.id,
                           onSelected: (_) {
@@ -1523,7 +1552,7 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                     ],
                   ),
                   if (_toWalletId != _walletId) ...[
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                     TextField(
                       controller: _feeCtrl,
                       keyboardType: TextInputType.number,
@@ -1537,12 +1566,12 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                     ),
                     if ((AmountParser.parse(_feeCtrl.text) ?? 0) > 0 &&
                         walletPockets.isNotEmpty) ...[
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       Text(
                         'Potong biaya admin dari Pos Budget (opsional)',
                         style: tt.labelSmall,
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
                         runSpacing: 6,
@@ -1564,11 +1593,11 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                     ],
                   ],
                 ],
-                const SizedBox(height: 14),
+                const SizedBox(height: 20),
 
-                // 6. Tanggal (Hari ini / Kemarin / Pilih)
+                // 6. Tanggal
                 Text('Tanggal', style: tt.labelMedium),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -1624,9 +1653,9 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
 
-                // 7. Catatan & Lampiran Foto Struk / Bukti Transfer
+                // 7. Lampiran Foto Struk / Bukti & Catatan
                 AttachmentPickerCard(
                   attachmentPath: _attachmentPath,
                   caption: _itemCtrl.text.trim().isNotEmpty
@@ -1641,7 +1670,7 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                     });
                   },
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 if (!_showNoteField)
                   Align(
                     alignment: Alignment.centerLeft,
@@ -1666,17 +1695,15 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
             ),
           ),
 
-          // 8. Sticky Save Button (selalu terlihat)
+          // 8. Sticky Save Button
           SafeArea(
             top: false,
             child: Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
               decoration: BoxDecoration(
-                color: Theme.of(context).scaffoldBackgroundColor,
+                color: AppColors.surface(context),
                 border: Border(
-                  top: BorderSide(
-                    color: cs.outlineVariant.withValues(alpha: 0.4),
-                  ),
+                  top: BorderSide(color: AppColors.border(context)),
                 ),
               ),
               child: SizedBox(
@@ -1684,10 +1711,10 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: accentColor,
-                    foregroundColor: Colors.white,
+                    foregroundColor: onActionButton,
                   ),
                   onPressed: _saving ? null : () => _save(wallets),
-                  icon: const Icon(Icons.check_rounded),
+                  icon: const Icon(Icons.check_rounded, size: 20),
                   label: Text(
                     isEdit
                         ? 'Simpan Perubahan'
@@ -1698,6 +1725,134 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _TypeSegmentedBar extends StatelessWidget {
+  const _TypeSegmentedBar({required this.selected, required this.onChanged});
+
+  final String selected;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = [
+      (
+        value: 'expense',
+        label: 'Pengeluaran',
+        fg: AppColors.expense(context),
+        bg: AppColors.expenseContainer(context),
+      ),
+      (
+        value: 'income',
+        label: 'Pemasukan',
+        fg: AppColors.income(context),
+        bg: AppColors.incomeContainer(context),
+      ),
+      (
+        value: 'transfer',
+        label: 'Transfer',
+        fg: AppColors.transfer(context),
+        bg: AppColors.transferContainer(context),
+      ),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceSubtle(context),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          for (final item in items)
+            Expanded(
+              child: GestureDetector(
+                onTap: () => onChanged(item.value),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOutCubic,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: BoxDecoration(
+                    color: selected == item.value
+                        ? item.bg
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(10),
+                    border: selected == item.value
+                        ? Border.all(
+                            color: item.fg.withValues(
+                              alpha: AppColors.isDark(context) ? 0.30 : 0.22,
+                            ),
+                          )
+                        : null,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: selected == item.value
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                      color: selected == item.value
+                          ? item.fg
+                          : AppColors.textMuted(context),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SuggestionChip extends StatelessWidget {
+  const _SuggestionChip({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppColors.accent(context);
+    return Material(
+      color: AppColors.surfaceSubtle(context),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(999),
+        side: BorderSide(color: AppColors.border(context)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: accent),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.textPrimary(context),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

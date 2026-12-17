@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sakuin/core/constants/app_colors.dart';
 import 'package:sakuin/core/services/auto_backup_service.dart';
 import 'package:sakuin/core/services/backup_service.dart';
 import 'package:sakuin/core/services/notification_service.dart';
 import 'package:sakuin/core/services/settings_service.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/budget/budget_providers.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 
@@ -239,9 +241,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final snapshots =
         ref.watch(localBackupSnapshotsProvider).valueOrNull ?? const [];
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final accent = AppColors.accent(context);
+    final muted = AppColors.textMuted(context);
+    final subtle = AppColors.textSubtle(context);
 
-    final lastBackupText = settings.lastBackupMillis == null
+    final hasBackedUp = settings.lastBackupMillis != null;
+    final lastBackupText = !hasBackedUp
         ? 'Belum pernah backup'
         : AppDateUtils.formatDayDate(
             DateTime.fromMillisecondsSinceEpoch(settings.lastBackupMillis!)
@@ -249,115 +254,151 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Backup & Restore')),
+      appBar: AppBar(title: const Text('Cadangkan & Pulihkan')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
         children: [
-          Card(
-            color: cs.primaryContainer.withValues(alpha: 0.35),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Icon(Icons.cloud_done_outlined, color: cs.primary, size: 32),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('100% Privat & Offline', style: tt.titleMedium),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Simpan cadangan ke Google Drive atau folder HP lewat pemilih file sistem (Storage Access Framework) tanpa perlu login akun.',
-                          style: tt.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Card(
-            child: Column(
+          NeobankCard(
+            padding: const EdgeInsets.all(18),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ListTile(
-                  leading: const Icon(Icons.history_rounded),
-                  title: const Text('Terakhir backup'),
-                  subtitle: Text(lastBackupText),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.save_alt_rounded),
-                  title: const Text('Simpan File Cadangan (.json)'),
-                  subtitle: const Text(
-                    'Pilih lokasi simpan (termasuk Google Drive di dialog Android)',
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: AppColors.accentSoft(context),
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                  trailing: _busy
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.chevron_right_rounded),
-                  onTap: _exportSaf,
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.share_rounded),
-                  title: const Text('Bagikan / Kirim Cadangan'),
-                  subtitle: const Text(
-                    'Kirim file cadangan ke Google Drive, Telegram, atau penyimpanan lain',
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.verified_user_outlined,
+                    color: accent,
+                    size: 22,
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: _exportShare,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('100% Privat & Offline', style: tt.titleMedium),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Simpan cadangan ke Google Drive atau folder HP lewat pemilih file sistem (Storage Access Framework) tanpa login akun.',
+                        style: tt.bodySmall?.copyWith(color: muted),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 14),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.restore_rounded),
-              title: const Text('Pulihkan Data (Restore)'),
-              subtitle: const Text(
-                'Pilih file .json dari perangkat atau Google Drive, pratinjau, lalu timpa atau gabung',
+
+          const NeobankSectionHeader(title: 'Cadangan Manual'),
+          NeobankGroupedCard(
+            children: [
+              ListTile(
+                leading: _BackupIconBadge(
+                  Icons.history_rounded,
+                  highlighted: hasBackedUp,
+                ),
+                title: const Text('Terakhir backup'),
+                subtitle: Text(lastBackupText),
+                trailing: NeobankStatusPill(
+                  label: hasBackedUp ? 'Tercatat' : 'Belum',
+                  color: hasBackedUp ? accent : muted,
+                  backgroundColor: hasBackedUp
+                      ? null
+                      : AppColors.surfaceSubtle(context),
+                ),
               ),
-              trailing: const Icon(Icons.chevron_right_rounded),
+              ListTile(
+                leading: const _BackupIconBadge(Icons.save_alt_rounded),
+                title: const Text('Simpan File Cadangan (.json)'),
+                subtitle: const Text(
+                  'Pilih lokasi simpan (termasuk Google Drive di dialog Android)',
+                ),
+                trailing: _busy
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: subtle,
+                      ),
+                onTap: _exportSaf,
+              ),
+              ListTile(
+                leading: const _BackupIconBadge(Icons.share_rounded),
+                title: const Text('Bagikan / Kirim Cadangan'),
+                subtitle: const Text(
+                  'Kirim file cadangan ke Google Drive, Telegram, atau penyimpanan lain',
+                ),
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: subtle,
+                ),
+                onTap: _exportShare,
+              ),
+            ],
+          ),
+
+          const NeobankSectionHeader(title: 'Pulihkan Data'),
+          NeobankCard(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              leading: const _BackupIconBadge(Icons.restore_rounded),
+              title: const Text('Pulihkan dari File (.json)'),
+              subtitle: const Text(
+                'Pilih file dari perangkat atau Google Drive, pratinjau, lalu timpa atau gabung',
+              ),
+              trailing: Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: subtle,
+              ),
               onTap: _pickAndRestore,
             ),
           ),
-          const SizedBox(height: 14),
-          Card(
-            child: Column(
-              children: [
-                SwitchListTile(
-                  secondary: const Icon(Icons.autorenew_rounded),
-                  title: const Text('Backup otomatis lokal berkala'),
-                  subtitle: const Text(
-                    'Simpan hingga 5 snapshot JSON terbaru di HP secara otomatis saat aplikasi dibuka',
-                  ),
-                  value: autoCfg.enabled,
-                  onChanged: (v) async {
-                    await ref.read(autoBackupServiceProvider).setEnabled(v);
-                    if (v) {
-                      await _runAutoBackupNow();
-                    } else {
-                      ref.invalidate(autoBackupConfigProvider);
-                    }
-                  },
+
+          const NeobankSectionHeader(title: 'Backup Otomatis Lokal'),
+          NeobankGroupedCard(
+            children: [
+              SwitchListTile(
+                secondary: _BackupIconBadge(
+                  Icons.autorenew_rounded,
+                  highlighted: autoCfg.enabled,
                 ),
-                if (autoCfg.enabled) ...[
-                  const Divider(height: 1),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Frekuensi', style: tt.labelMedium),
-                        const SizedBox(height: 8),
-                        SegmentedButton<int>(
+                title: const Text('Snapshot lokal berkala'),
+                subtitle: const Text(
+                  'Simpan hingga 5 snapshot JSON terbaru otomatis saat aplikasi dibuka',
+                ),
+                value: autoCfg.enabled,
+                onChanged: (v) async {
+                  await ref.read(autoBackupServiceProvider).setEnabled(v);
+                  if (v) {
+                    await _runAutoBackupNow();
+                  } else {
+                    ref.invalidate(autoBackupConfigProvider);
+                  }
+                },
+              ),
+              if (autoCfg.enabled)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Frekuensi', style: tt.labelMedium),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<int>(
                           segments: const [
                             ButtonSegment(value: 1, label: Text('Harian')),
                             ButtonSegment(value: 3, label: Text('3 Hari')),
@@ -371,73 +412,81 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                             ref.invalidate(autoBackupConfigProvider);
                           },
                         ),
-                        const SizedBox(height: 10),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: _busy ? null : _runAutoBackupNow,
-                            icon: const Icon(Icons.backup_outlined, size: 18),
-                            label: const Text('Buat Snapshot Lokal Sekarang'),
-                          ),
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _busy ? null : _runAutoBackupNow,
+                          icon: const Icon(Icons.backup_outlined, size: 18),
+                          label: const Text('Buat Snapshot Lokal Sekarang'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (snapshots.isNotEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Snapshot Lokal Tersimpan',
+                        style: tt.labelMedium?.copyWith(color: muted),
+                      ),
+                      NeobankStatusPill(
+                        label:
+                            '${snapshots.length}/${AutoBackupService.maxRetainedSnapshots}',
+                      ),
+                    ],
+                  ),
+                ),
+                for (final snap in snapshots)
+                  ListTile(
+                    dense: true,
+                    leading: const _BackupIconBadge(Icons.description_outlined),
+                    title: Text(
+                      '${AppDateUtils.formatDayDate(snap.modifiedAt)} • ${AppDateUtils.formatTime(snap.modifiedAt)}',
+                      style: tt.bodyMedium?.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    subtitle: Text(
+                      '${(snap.sizeBytes / 1024).toStringAsFixed(1)} KB • ${snap.fileName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tt.labelSmall?.copyWith(color: muted),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Bagikan ke Drive / WhatsApp',
+                          icon: const Icon(Icons.share_outlined, size: 19),
+                          onPressed: () => ref
+                              .read(autoBackupServiceProvider)
+                              .shareSnapshot(snap),
+                        ),
+                        IconButton(
+                          tooltip: 'Pulihkan snapshot ini',
+                          icon: const Icon(Icons.restore_rounded, size: 19),
+                          onPressed: () => _restoreFromSnapshot(snap),
                         ),
                       ],
                     ),
                   ),
-                ],
-                if (snapshots.isNotEmpty) ...[
-                  const Divider(height: 1),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'Snapshot Lokal Tersimpan (${snapshots.length}/${AutoBackupService.maxRetainedSnapshots})',
-                        style: tt.labelMedium?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ),
-                  for (final snap in snapshots)
-                    ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.description_outlined, size: 20),
-                      title: Text(
-                        '${AppDateUtils.formatDayDate(snap.modifiedAt)} • ${AppDateUtils.formatTime(snap.modifiedAt)}',
-                        style: tt.bodyMedium,
-                      ),
-                      subtitle: Text(
-                        '${(snap.sizeBytes / 1024).toStringAsFixed(1)} KB • ${snap.fileName}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tt.labelSmall,
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: 'Bagikan ke Drive / WhatsApp',
-                            icon: const Icon(Icons.share_outlined, size: 18),
-                            onPressed: () => ref
-                                .read(autoBackupServiceProvider)
-                                .shareSnapshot(snap),
-                          ),
-                          IconButton(
-                            tooltip: 'Pulihkan snapshot ini',
-                            icon: const Icon(Icons.restore_rounded, size: 18),
-                            onPressed: () => _restoreFromSnapshot(snap),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
               ],
-            ),
+            ],
           ),
-          const SizedBox(height: 14),
-          Card(
+
+          const NeobankSectionHeader(title: 'Pengingat'),
+          NeobankCard(
+            padding: EdgeInsets.zero,
             child: SwitchListTile(
-              secondary: const Icon(Icons.notifications_active_outlined),
+              secondary: const _BackupIconBadge(
+                Icons.notifications_active_outlined,
+              ),
               title: const Text('Pengingat backup mingguan'),
               subtitle: const Text(
                 'Ingatkan setiap minggu untuk mencadangkan data',
@@ -454,6 +503,35 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _BackupIconBadge extends StatelessWidget {
+  const _BackupIconBadge(this.icon, {this.highlighted = false});
+
+  final IconData icon;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: highlighted
+            ? AppColors.accentSoft(context)
+            : AppColors.surfaceSubtle(context),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      alignment: Alignment.center,
+      child: Icon(
+        icon,
+        size: 19,
+        color: highlighted
+            ? AppColors.accent(context)
+            : AppColors.textPrimary(context),
       ),
     );
   }

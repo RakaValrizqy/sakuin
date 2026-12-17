@@ -10,6 +10,8 @@ import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
+import 'package:sakuin/core/widgets/empty_state.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/debt/debt_form_sheet.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
@@ -242,8 +244,6 @@ class _SettleDebtFromIncomeSheetState
         settledCount++;
       }
 
-      // Jika nominal transfer lebih besar dari total piutang yang dilunasi,
-      // opsional catat kelebihannya sebagai pemasukan biasa agar saldo dompet cocok 100%.
       final excess = widget.incomingAmount - totalAllocated;
       var excessRecorded = 0;
       if (excess > 0 && _recordExcessAsIncome) {
@@ -304,7 +304,6 @@ class _SettleDebtFromIncomeSheetState
       _pocketId = null;
     }
 
-    // Ambil semua piutang aktif ("they_owe" — orang lain berhutang ke saya)
     final openReceivables =
         allDebts
             .where(
@@ -324,7 +323,6 @@ class _SettleDebtFromIncomeSheetState
             return b.debt.createdAt.compareTo(a.debt.createdAt);
           });
 
-    // Auto-centang 1 item jika persis cocok nominal & belum ada yang dipilih
     if (!_autoPreselected && openReceivables.isNotEmpty) {
       _autoPreselected = true;
       final exact = openReceivables
@@ -349,71 +347,48 @@ class _SettleDebtFromIncomeSheetState
       widget.incomingAmount,
     );
 
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: 'Tutup',
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Masuk ke Hutang Orang Lain', style: tt.titleLarge),
-                      Text(
-                        widget.senderHint != null &&
-                                widget.senderHint!.trim().isNotEmpty
-                            ? '${widget.senderHint} • ${AppDateUtils.formatShortDate(widget.occurredAt)}'
-                            : 'Pilih item piutang yang dilunasi',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tt.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+          NeobankSheetHeader(
+            title: 'Masuk ke Hutang Orang Lain',
+            subtitle:
+                widget.senderHint != null &&
+                    widget.senderHint!.trim().isNotEmpty
+                ? '${widget.senderHint} • ${AppDateUtils.formatShortDate(widget.occurredAt)}'
+                : 'Pilih item piutang yang dilunasi',
+            padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
+            showDivider: true,
           ),
 
           // Ringkasan Transfer Masuk vs Alokasi Piutang
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.income(context).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: AppColors.income(context).withValues(alpha: 0.4),
-                ),
-              ),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: NeobankCard(
+              padding: const EdgeInsets.all(16),
+              radius: 16,
+              color: AppColors.surfaceSubtle(context),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Dana Transfer Masuk', style: tt.labelSmall),
+                      Text(
+                        'Dana Transfer Masuk',
+                        style: tt.labelSmall?.copyWith(
+                          color: AppColors.textMuted(context),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
                       AmountText(
                         amount: widget.incomingAmount,
                         type: 'income',
                         signed: true,
-                        style: tt.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
+                        style: tt.titleMedium,
                       ),
                     ],
                   ),
@@ -425,18 +400,19 @@ class _SettleDebtFromIncomeSheetState
                             ? 'Alokasi Piutang'
                             : 'Sisa Transfer',
                         style: tt.labelSmall?.copyWith(
-                          color: cs.onSurfaceVariant,
+                          color: AppColors.textMuted(context),
                         ),
                       ),
+                      const SizedBox(height: 4),
                       Text(
                         remainingExcess == 0
-                            ? 'Pas ${CurrencyFormatter.format(totalAllocated)}!'
+                            ? 'Pas ${CurrencyFormatter.format(totalAllocated)}'
                             : CurrencyFormatter.format(remainingExcess),
                         style: tt.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
                           color: remainingExcess == 0
                               ? AppColors.income(context)
-                              : cs.primary,
+                              : AppColors.accent(context),
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],
@@ -448,7 +424,7 @@ class _SettleDebtFromIncomeSheetState
 
           // Pilihan Dompet & Pos Budget (opsional)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: Row(
               children: [
                 Expanded(
@@ -478,7 +454,7 @@ class _SettleDebtFromIncomeSheetState
                   ),
                 ),
                 if (walletPockets.isNotEmpty) ...[
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: DropdownButtonFormField<int?>(
                       initialValue: _pocketId,
@@ -509,56 +485,31 @@ class _SettleDebtFromIncomeSheetState
             ),
           ),
 
-          // Daftar Piutang Aktif (Orang Lain Berhutang ke Saya)
+          // Daftar Piutang Aktif
           Expanded(
             child: openReceivables.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.handshake_outlined,
-                            size: 44,
-                            color: cs.onSurfaceVariant,
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            'Belum ada catatan piutang aktif',
-                            style: tt.titleMedium,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Buat catatan piutang dulu jika teman berhutang kepadamu, lalu lunasi dari transfer ini.',
-                            textAlign: TextAlign.center,
-                            style: tt.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          FilledButton.tonalIcon(
-                            onPressed: () => showDebtFormSheet(
-                              context,
-                              initialDirection: 'they_owe',
-                            ),
-                            icon: const Icon(Icons.add_rounded),
-                            label: const Text('Buat Catatan Piutang'),
-                          ),
-                        ],
-                      ),
+                ? EmptyState(
+                    icon: Icons.handshake_outlined,
+                    title: 'Belum ada catatan piutang aktif',
+                    subtitle: 'Buat catatan piutang dulu jika teman berhutang kepadamu, lalu lunasi dari transfer ini.',
+                    actionLabel: 'Buat Catatan Piutang',
+                    onAction: () => showDebtFormSheet(
+                      context,
+                      initialDirection: 'they_owe',
                     ),
                   )
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
                     children: [
-                      Text(
-                        'Pilih item piutang yang dilunasi (${openReceivables.length} aktif):',
-                        style: tt.labelMedium?.copyWith(
-                          color: cs.onSurfaceVariant,
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10, left: 4),
+                        child: Text(
+                          'Pilih item piutang yang dilunasi (${openReceivables.length} aktif)',
+                          style: tt.labelMedium?.copyWith(
+                            color: AppColors.textMuted(context),
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 8),
                       for (final item in openReceivables)
                         Builder(
                           builder: (ctx) {
@@ -571,195 +522,164 @@ class _SettleDebtFromIncomeSheetState
                                 selected && allocated >= item.remaining;
 
                             return Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Card(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: NeobankCard(
+                                padding: const EdgeInsets.all(12),
+                                radius: 16,
                                 color: selected
-                                    ? cs.primaryContainer.withValues(
-                                        alpha: 0.35,
-                                      )
-                                    : null,
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(18),
-                                  onTap: () {
-                                    AppHaptics.selection(
-                                      ref.read(settingsProvider).hapticsEnabled,
-                                    );
-                                    setState(() {
-                                      if (selected) {
-                                        _selectedDebtIds.remove(item.debt.id);
-                                        _manualAmounts.remove(item.debt.id);
-                                      } else {
-                                        _selectedDebtIds.add(item.debt.id);
-                                      }
-                                    });
-                                  },
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(12),
-                                    child: Row(
-                                      children: [
-                                        Checkbox(
-                                          value: selected,
-                                          onChanged: (v) {
-                                            setState(() {
-                                              if (v == true) {
-                                                _selectedDebtIds.add(
-                                                  item.debt.id,
-                                                );
-                                              } else {
-                                                _selectedDebtIds.remove(
-                                                  item.debt.id,
-                                                );
-                                                _manualAmounts.remove(
-                                                  item.debt.id,
-                                                );
-                                              }
-                                            });
-                                          },
-                                        ),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
+                                    ? AppColors.accentSoft(context)
+                                    : AppColors.surface(context),
+                                borderColor: selected
+                                    ? AppColors.accent(context)
+                                          .withValues(alpha: 0.45)
+                                    : AppColors.border(context),
+                                onTap: () {
+                                  AppHaptics.selection(
+                                    ref.read(settingsProvider).hapticsEnabled,
+                                  );
+                                  setState(() {
+                                    if (selected) {
+                                      _selectedDebtIds.remove(item.debt.id);
+                                      _manualAmounts.remove(item.debt.id);
+                                    } else {
+                                      _selectedDebtIds.add(item.debt.id);
+                                    }
+                                  });
+                                },
+                                child: Row(
+                                  children: [
+                                    Checkbox(
+                                      value: selected,
+                                      onChanged: (v) {
+                                        setState(() {
+                                          if (v == true) {
+                                            _selectedDebtIds.add(item.debt.id);
+                                          } else {
+                                            _selectedDebtIds.remove(
+                                              item.debt.id,
+                                            );
+                                            _manualAmounts.remove(item.debt.id);
+                                          }
+                                        });
+                                      },
+                                    ),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
                                             children: [
-                                              Row(
-                                                children: [
-                                                  Flexible(
-                                                    child: Text(
-                                                      item.person.name,
-                                                      style: tt.titleSmall
-                                                          ?.copyWith(
-                                                            fontWeight:
-                                                                FontWeight.w700,
-                                                          ),
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                    ),
-                                                  ),
-                                                  if (isMatch) ...[
-                                                    const SizedBox(width: 6),
-                                                    Container(
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 6,
-                                                            vertical: 2,
-                                                          ),
-                                                      decoration: BoxDecoration(
-                                                        color:
-                                                            AppColors.income(
-                                                              context,
-                                                            ).withValues(
-                                                              alpha: 0.18,
-                                                            ),
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                              6,
-                                                            ),
-                                                      ),
-                                                      child: Text(
-                                                        'Cocok',
-                                                        style: tt.labelSmall
-                                                            ?.copyWith(
-                                                              color:
-                                                                  AppColors.income(
-                                                                    context,
-                                                                  ),
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w700,
-                                                            ),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ],
-                                              ),
-                                              if (item.debt.note.isNotEmpty)
-                                                Text(
-                                                  item.debt.note,
-                                                  maxLines: 2,
+                                              Flexible(
+                                                child: Text(
+                                                  item.person.name,
+                                                  style: tt.titleSmall,
                                                   overflow:
                                                       TextOverflow.ellipsis,
-                                                  style: tt.bodySmall?.copyWith(
-                                                    color: cs.onSurfaceVariant,
+                                                ),
+                                              ),
+                                              if (isMatch) ...[
+                                                const SizedBox(width: 6),
+                                                NeobankStatusPill(
+                                                  label: 'Cocok',
+                                                  color: AppColors.income(
+                                                    context,
                                                   ),
                                                 ),
-                                              const SizedBox(height: 2),
+                                              ],
+                                            ],
+                                          ),
+                                          if (item.debt.note.isNotEmpty) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              item.debt.note,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: tt.bodySmall?.copyWith(
+                                                color: AppColors.textMuted(
+                                                  context,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Sisa: ${CurrencyFormatter.format(item.remaining)}',
+                                            style: tt.labelSmall?.copyWith(
+                                              color: AppColors.textMuted(
+                                                context,
+                                              ),
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (selected)
+                                      InkWell(
+                                        borderRadius: BorderRadius.circular(12),
+                                        onTap: () {
+                                          final otherAlloc =
+                                              totalAllocated - allocated;
+                                          final maxAllowed =
+                                              (widget.incomingAmount -
+                                                      otherAlloc)
+                                                  .clamp(0, item.remaining);
+                                          _editAllocatedAmount(
+                                            item,
+                                            allocated,
+                                            maxAllowed,
+                                          );
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 6,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.surface(context),
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
+                                            border: Border.all(
+                                              color: AppColors.border(context),
+                                            ),
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.end,
+                                            children: [
                                               Text(
-                                                'Sisa: ${CurrencyFormatter.format(item.remaining)}',
+                                                CurrencyFormatter.format(
+                                                  allocated,
+                                                ),
+                                                style: tt.labelLarge?.copyWith(
+                                                  color: AppColors.income(
+                                                    context,
+                                                  ),
+                                                  fontFeatures: const [
+                                                    FontFeature.tabularFigures(),
+                                                  ],
+                                                ),
+                                              ),
+                                              Text(
+                                                willSettle
+                                                    ? 'Lunas • ubah'
+                                                    : 'Cicil • ubah',
                                                 style: tt.labelSmall?.copyWith(
-                                                  color: cs.onSurfaceVariant,
+                                                  fontSize: 10.5,
+                                                  color: AppColors.textMuted(
+                                                    context,
+                                                  ),
                                                 ),
                                               ),
                                             ],
                                           ),
                                         ),
-                                        if (selected)
-                                          InkWell(
-                                            borderRadius: BorderRadius.circular(
-                                              10,
-                                            ),
-                                            onTap: () {
-                                              final otherAlloc =
-                                                  totalAllocated - allocated;
-                                              final maxAllowed =
-                                                  (widget.incomingAmount -
-                                                          otherAlloc)
-                                                      .clamp(0, item.remaining);
-                                              _editAllocatedAmount(
-                                                item,
-                                                allocated,
-                                                maxAllowed,
-                                              );
-                                            },
-                                            child: Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 10,
-                                                    vertical: 6,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color: cs.surface,
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                                border: Border.all(
-                                                  color: cs.outlineVariant,
-                                                ),
-                                              ),
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.end,
-                                                children: [
-                                                  Text(
-                                                    CurrencyFormatter.format(
-                                                      allocated,
-                                                    ),
-                                                    style: tt.labelLarge
-                                                        ?.copyWith(
-                                                          fontWeight:
-                                                              FontWeight.w700,
-                                                          color:
-                                                              AppColors.income(
-                                                                context,
-                                                              ),
-                                                        ),
-                                                  ),
-                                                  Text(
-                                                    willSettle
-                                                        ? 'Lunas • ubah'
-                                                        : 'Cicil • ubah',
-                                                    style: tt.labelSmall
-                                                        ?.copyWith(
-                                                          fontSize: 10,
-                                                          color: cs
-                                                              .onSurfaceVariant,
-                                                        ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
+                                      ),
+                                  ],
                                 ),
                               ),
                             );
@@ -767,7 +687,9 @@ class _SettleDebtFromIncomeSheetState
                         ),
                       if (remainingExcess > 0 && totalAllocated > 0) ...[
                         const SizedBox(height: 6),
-                        Card(
+                        NeobankCard(
+                          padding: EdgeInsets.zero,
+                          radius: 16,
                           child: CheckboxListTile(
                             controlAffinity: ListTileControlAffinity.leading,
                             title: Text(
@@ -791,10 +713,12 @@ class _SettleDebtFromIncomeSheetState
           SafeArea(
             top: false,
             child: Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
               decoration: BoxDecoration(
-                color: cs.surface,
-                border: Border(top: BorderSide(color: cs.outlineVariant)),
+                color: AppColors.surface(context),
+                border: Border(
+                  top: BorderSide(color: AppColors.border(context)),
+                ),
               ),
               child: SizedBox(
                 width: double.infinity,
@@ -808,7 +732,7 @@ class _SettleDebtFromIncomeSheetState
                           height: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.check_rounded),
+                      : const Icon(Icons.check_rounded, size: 18),
                   label: Text(
                     totalAllocated > 0
                         ? 'Simpan Pelunasan • ${CurrencyFormatter.format(totalAllocated)}'

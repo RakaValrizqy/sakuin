@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sakuin/core/constants/app_colors.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
 import 'package:sakuin/core/widgets/empty_state.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/recurring/recurring_form_sheet.dart';
 import 'package:sakuin/features/recurring/recurring_service.dart';
 
@@ -14,7 +16,8 @@ class RecurringScreen extends ConsumerWidget {
     final rulesAsync = ref.watch(recurringRulesProvider);
     final pending = ref.watch(pendingRecurringRulesProvider);
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final accent = AppColors.accent(context);
+    final muted = AppColors.textMuted(context);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Transaksi Berulang')),
@@ -38,97 +41,95 @@ class RecurringScreen extends ConsumerWidget {
           }
 
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
             children: [
               if (pending.isNotEmpty) ...[
-                Text('Menunggu Konfirmasi', style: tt.titleMedium),
-                const SizedBox(height: 8),
+                NeobankSectionHeader(
+                  title: 'Menunggu Konfirmasi',
+                  padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
+                  trailing: NeobankStatusPill(
+                    label: '${pending.length} jatuh tempo',
+                    showDot: true,
+                  ),
+                ),
                 for (final rule in pending)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Card(
-                      color: cs.primaryContainer.withValues(alpha: 0.4),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
+                  NeobankCard(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    borderColor: accent.withValues(
+                      alpha: AppColors.isDark(context) ? 0.35 : 0.25,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    rule.title,
-                                    style: tt.titleMedium,
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(rule.title, style: tt.titleMedium),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Jatuh tempo ${AppDateUtils.formatShortDate(AppDateUtils.fromDayKey(rule.nextDue))}',
+                                    style: tt.bodySmall?.copyWith(color: muted),
                                   ),
-                                ),
-                                AmountText(
-                                  amount: rule.amount,
-                                  type: rule.type,
-                                  signed: true,
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Jatuh tempo ${AppDateUtils.formatShortDate(AppDateUtils.fromDayKey(rule.nextDue))}',
-                              style: tt.bodySmall,
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                TextButton(
-                                  onPressed: () => ref
-                                      .read(recurringServiceProvider)
-                                      .skipRuleOccurrence(rule),
-                                  child: const Text('Lewati'),
-                                ),
-                                const SizedBox(width: 8),
-                                FilledButton(
-                                  onPressed: () => ref
-                                      .read(recurringServiceProvider)
-                                      .confirmRuleNow(rule),
-                                  child: const Text('Catat Sekarang'),
-                                ),
-                              ],
+                            const SizedBox(width: 12),
+                            AmountText(
+                              amount: rule.amount,
+                              type: rule.type,
+                              signed: true,
+                              style: tt.titleMedium,
                             ),
                           ],
                         ),
-                      ),
+                        const SizedBox(height: 14),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            TextButton(
+                              onPressed: () => ref
+                                  .read(recurringServiceProvider)
+                                  .skipRuleOccurrence(rule),
+                              child: const Text('Lewati'),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton(
+                              onPressed: () => ref
+                                  .read(recurringServiceProvider)
+                                  .confirmRuleNow(rule),
+                              child: const Text('Catat Sekarang'),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                const SizedBox(height: 12),
               ],
-              Text('Semua Aturan', style: tt.titleMedium),
-              const SizedBox(height: 8),
-              for (final rule in rules)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Card(
-                    child: ListTile(
+              NeobankSectionHeader(
+                title: 'Semua Aturan',
+                subtitle: 'Tahan lama pada item untuk menghapus aturan',
+                padding: EdgeInsets.fromLTRB(
+                  4,
+                  pending.isEmpty ? 8 : 20,
+                  4,
+                  12,
+                ),
+                trailing: NeobankStatusPill(
+                  label: '${rules.length} aturan',
+                  color: muted,
+                  backgroundColor: AppColors.surfaceSubtle(context),
+                ),
+              ),
+              NeobankGroupedCard(
+                children: [
+                  for (final rule in rules)
+                    InkWell(
                       onTap: () =>
                           showRecurringFormSheet(context, existing: rule),
-                      title: Text(rule.title),
-                      subtitle: Text(
-                        '${frequencyLabel(rule.frequency)} • ${rule.autoCreate ? 'Otomatis' : 'Konfirmasi'} • Berikutnya ${AppDateUtils.formatShortDate(AppDateUtils.fromDayKey(rule.nextDue))}',
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          AmountText(
-                            amount: rule.amount,
-                            type: rule.type,
-                            signed: true,
-                          ),
-                          Switch(
-                            value: rule.isActive,
-                            onChanged: (v) => ref
-                                .read(recurringServiceProvider)
-                                .toggleActive(rule.id, v),
-                          ),
-                        ],
-                      ),
                       onLongPress: () async {
                         await ref
                             .read(recurringServiceProvider)
@@ -141,9 +142,78 @@ class RecurringScreen extends ConsumerWidget {
                           );
                         }
                       },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          rule.title,
+                                          style: tt.titleSmall?.copyWith(
+                                            color: rule.isActive ? null : muted,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      NeobankStatusPill(
+                                        label: rule.autoCreate
+                                            ? 'Otomatis'
+                                            : 'Konfirmasi',
+                                        color: rule.isActive
+                                            ? (rule.autoCreate
+                                                  ? accent
+                                                  : AppColors.transfer(context))
+                                            : muted,
+                                        backgroundColor: rule.isActive
+                                            ? null
+                                            : AppColors.surfaceSubtle(context),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${frequencyLabel(rule.frequency)} • Berikutnya ${AppDateUtils.formatShortDate(AppDateUtils.fromDayKey(rule.nextDue))}',
+                                    style: tt.bodySmall?.copyWith(color: muted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                AmountText(
+                                  amount: rule.amount,
+                                  type: rule.type,
+                                  signed: true,
+                                  style: tt.titleSmall,
+                                ),
+                                const SizedBox(height: 2),
+                                Switch(
+                                  value: rule.isActive,
+                                  onChanged: (v) => ref
+                                      .read(recurringServiceProvider)
+                                      .toggleActive(rule.id, v),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                ),
+                ],
+              ),
             ],
           );
         },

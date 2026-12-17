@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sakuin/core/constants/app_colors.dart';
 import 'package:sakuin/core/services/notification_service.dart';
 import 'package:sakuin/core/services/receipt_scanner_service.dart';
 import 'package:sakuin/core/services/security_service.dart';
 import 'package:sakuin/core/services/settings_service.dart';
 import 'package:sakuin/core/services/update_service.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
+import 'package:sakuin/core/widgets/spotlight_tour.dart';
+import 'package:sakuin/features/home/navigation_shell.dart';
 import 'package:sakuin/features/settings/pin_lock_screen.dart';
 import 'package:sakuin/features/settings/update_sheet.dart';
 
@@ -33,428 +37,518 @@ class SettingsScreen extends ConsumerWidget {
     final hasGeminiKey =
         ref.watch(hasGeminiApiKeyProvider).valueOrNull ?? false;
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final accent = AppColors.accent(context);
+    final subtle = AppColors.textSubtle(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Pengaturan')),
+      appBar: AppBar(title: const Text('Pengaturan Aplikasi')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
         children: [
-          _SectionTitle('Periode & Input Cepat'),
-          Card(
-            child: Column(
-              children: [
+          const NeobankSectionHeader(
+            title: 'Periode & Input Cepat',
+            padding: EdgeInsets.fromLTRB(4, 8, 4, 12),
+          ),
+          NeobankGroupedCard(
+            children: [
+              ListTile(
+                leading: const _SettingsIconBadge(Icons.calendar_month_rounded),
+                title: const Text('Tanggal mulai periode'),
+                subtitle: Text(
+                  'Tanggal ${settings.periodStartDay} tiap bulan (mis. tgl gajian)',
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    NeobankStatusPill(label: 'Tgl ${settings.periodStartDay}'),
+                    const SizedBox(width: 4),
+                    Icon(Icons.chevron_right_rounded, size: 20, color: subtle),
+                  ],
+                ),
+                onTap: () async {
+                  final picked = await showDialog<int>(
+                    context: context,
+                    builder: (ctx) => SimpleDialog(
+                      title: const Text('Pilih Tanggal Mulai (1–28)'),
+                      children: [
+                        SizedBox(
+                          width: double.maxFinite,
+                          height: 312,
+                          child: GridView.builder(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                            gridDelegate:
+                                const SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 7,
+                                  mainAxisSpacing: 8,
+                                  crossAxisSpacing: 8,
+                                ),
+                            itemCount: 28,
+                            itemBuilder: (_, idx) {
+                              final day = idx + 1;
+                              final selected = day == settings.periodStartDay;
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () => Navigator.pop(ctx, day),
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: selected
+                                        ? AppColors.accent(ctx)
+                                        : AppColors.surfaceSubtle(ctx),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: selected
+                                        ? null
+                                        : Border.all(
+                                            color: AppColors.border(ctx),
+                                          ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    '$day',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                      color: selected
+                                          ? AppColors.onAccent(ctx)
+                                          : AppColors.textPrimary(ctx),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (picked != null) {
+                    await notifier.setPeriodStartDay(picked);
+                  }
+                },
+              ),
+              SwitchListTile(
+                secondary: const _SettingsIconBadge(Icons.flash_on_rounded),
+                title: const Text('Mode Simpan Langsung'),
+                subtitle: const Text(
+                  'Ketuk chip Item Cepat di Beranda langsung menyimpan + tombol Urungkan',
+                ),
+                value: settings.quickSaveMode,
+                onChanged: notifier.setQuickSaveMode,
+              ),
+            ],
+          ),
+
+          const NeobankSectionHeader(title: 'Tampilan & Interaksi'),
+          NeobankGroupedCard(
+            children: [
+              ListTile(
+                leading: const _SettingsIconBadge(Icons.palette_outlined),
+                title: const Text('Tema aplikasi'),
+                subtitle: Text(_themeLabel(settings.themeMode)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    NeobankStatusPill(
+                      label: _themeLabel(settings.themeMode),
+                      color: AppColors.textMuted(context),
+                      backgroundColor: AppColors.surfaceSubtle(context),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(Icons.chevron_right_rounded, size: 20, color: subtle),
+                  ],
+                ),
+                onTap: () async {
+                  final picked = await showDialog<ThemeMode>(
+                    context: context,
+                    builder: (ctx) => SimpleDialog(
+                      title: const Text('Pilih Tema'),
+                      children: [
+                        for (final mode in ThemeMode.values)
+                          SimpleDialogOption(
+                            onPressed: () => Navigator.pop(ctx, mode),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      _themeLabel(mode),
+                                      style: tt.bodyLarge,
+                                    ),
+                                  ),
+                                  if (mode == settings.themeMode)
+                                    Icon(
+                                      Icons.check_rounded,
+                                      size: 20,
+                                      color: accent,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                  if (picked != null) await notifier.setThemeMode(picked);
+                },
+              ),
+              SwitchListTile(
+                secondary: const _SettingsIconBadge(Icons.vibration_rounded),
+                title: const Text('Getaran sentuh (Haptic)'),
+                subtitle: const Text(
+                  'Getaran halus saat tekan keypad, simpan, dan hapus',
+                ),
+                value: settings.hapticsEnabled,
+                onChanged: notifier.setHapticsEnabled,
+              ),
+              ListTile(
+                leading: const _SettingsIconBadge(Icons.explore_outlined),
+                title: const Text('Putar Ulang Panduan Tampilan'),
+                subtitle: const Text(
+                  'Lihat kembali tur singkat 6 fitur utama tampilan baru',
+                ),
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: subtle,
+                ),
+                onTap: () {
+                  ref.read(navigationIndexProvider.notifier).state =
+                      NavTab.home;
+                  ref.read(replayTourTriggerProvider.notifier).state++;
+                  Navigator.of(context).popUntil((route) => route.isFirst);
+                },
+              ),
+            ],
+          ),
+
+          const NeobankSectionHeader(title: 'Pengingat Harian'),
+          NeobankGroupedCard(
+            children: [
+              SwitchListTile(
+                secondary: const _SettingsIconBadge(
+                  Icons.notifications_outlined,
+                ),
+                title: const Text('Ingatkan catat transaksi'),
+                subtitle: const Text('Sudah catat pengeluaran hari ini?'),
+                value: settings.reminderEnabled,
+                onChanged: (v) async {
+                  await notifier.setReminder(enabled: v);
+                  await ref
+                      .read(notificationServiceProvider)
+                      .scheduleDailyReminder(
+                        enabled: v,
+                        hour: settings.reminderHour,
+                        minute: settings.reminderMinute,
+                      );
+                },
+              ),
+              if (settings.reminderEnabled)
                 ListTile(
-                  leading: const Icon(Icons.calendar_month_rounded),
-                  title: const Text('Tanggal mulai periode'),
-                  subtitle: Text(
-                    'Tanggal ${settings.periodStartDay} tiap bulan (mis. tgl gajian)',
+                  leading: const _SettingsIconBadge(Icons.access_time_rounded),
+                  title: const Text('Jam pengingat'),
+                  trailing: NeobankStatusPill(
+                    label:
+                        '${settings.reminderHour.toString().padLeft(2, '0')}:${settings.reminderMinute.toString().padLeft(2, '0')}',
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () async {
+                    final picked = await showTimePicker(
+                      context: context,
+                      initialTime: TimeOfDay(
+                        hour: settings.reminderHour,
+                        minute: settings.reminderMinute,
+                      ),
+                    );
+                    if (picked != null) {
+                      await notifier.setReminder(
+                        enabled: true,
+                        hour: picked.hour,
+                        minute: picked.minute,
+                      );
+                      await ref
+                          .read(notificationServiceProvider)
+                          .scheduleDailyReminder(
+                            enabled: true,
+                            hour: picked.hour,
+                            minute: picked.minute,
+                          );
+                    }
+                  },
+                ),
+            ],
+          ),
+
+          const NeobankSectionHeader(title: 'Keamanan & Privasi'),
+          NeobankGroupedCard(
+            children: [
+              SwitchListTile(
+                secondary: const _SettingsIconBadge(Icons.lock_outline_rounded),
+                title: const Text('Kunci PIN (4–6 digit)'),
+                subtitle: const Text(
+                  'Lindungi aplikasi dengan PIN terenkripsi lokal',
+                ),
+                value: settings.pinEnabled,
+                onChanged: (enable) async {
+                  if (enable) {
+                    await Navigator.of(context).push<bool>(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            const PinLockScreen(mode: PinScreenMode.setup),
+                      ),
+                    );
+                  } else {
+                    await ref.read(securityServiceProvider).clearPin();
+                    await notifier.setPinEnabled(false);
+                    await notifier.setBiometricEnabled(false);
+                  }
+                },
+              ),
+              if (settings.pinEnabled) ...[
+                SwitchListTile(
+                  secondary: const _SettingsIconBadge(
+                    Icons.fingerprint_rounded,
+                  ),
+                  title: const Text('Buka dengan Sidik Jari / Biometrik'),
+                  value: settings.biometricEnabled,
+                  onChanged: (v) async {
+                    if (v) {
+                      final can = await ref
+                          .read(securityServiceProvider)
+                          .canCheckBiometrics();
+                      if (!can && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Biometrik tidak tersedia di perangkat ini',
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                    }
+                    await notifier.setBiometricEnabled(v);
+                  },
+                ),
+                ListTile(
+                  leading: const _SettingsIconBadge(Icons.timer_outlined),
+                  title: const Text('Kunci otomatis di background'),
+                  subtitle: Text(_autoLockLabel(settings.autoLockSeconds)),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: subtle,
+                  ),
                   onTap: () async {
                     final picked = await showDialog<int>(
                       context: context,
                       builder: (ctx) => SimpleDialog(
-                        title: const Text('Pilih Tanggal Mulai (1–28)'),
+                        title: const Text('Waktu Kunci Otomatis'),
                         children: [
-                          SizedBox(
-                            width: double.maxFinite,
-                            height: 320,
-                            child: GridView.builder(
-                              padding: const EdgeInsets.all(12),
-                              gridDelegate:
-                                  const SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: 7,
-                                    mainAxisSpacing: 8,
-                                    crossAxisSpacing: 8,
-                                  ),
-                              itemCount: 28,
-                              itemBuilder: (_, idx) {
-                                final day = idx + 1;
-                                final selected = day == settings.periodStartDay;
-                                return InkWell(
-                                  borderRadius: BorderRadius.circular(10),
-                                  onTap: () => Navigator.pop(ctx, day),
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      color: selected
-                                          ? cs.primary
-                                          : cs.surfaceContainerHighest,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      '$day',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        color: selected
-                                            ? cs.onPrimary
-                                            : cs.onSurface,
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (picked != null) {
-                      await notifier.setPeriodStartDay(picked);
-                    }
-                  },
-                ),
-                const Divider(height: 1),
-                SwitchListTile(
-                  secondary: const Icon(Icons.flash_on_rounded),
-                  title: const Text('Mode Simpan Langsung (Item Cepat)'),
-                  subtitle: const Text(
-                    'Ketuk chip Item Cepat di Beranda langsung menyimpan + tombol Urungkan',
-                  ),
-                  value: settings.quickSaveMode,
-                  onChanged: notifier.setQuickSaveMode,
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 16),
-          _SectionTitle('Tampilan & Interaksi'),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.palette_outlined),
-                  title: const Text('Tema aplikasi'),
-                  subtitle: Text(_themeLabel(settings.themeMode)),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () async {
-                    final picked = await showDialog<ThemeMode>(
-                      context: context,
-                      builder: (ctx) => SimpleDialog(
-                        title: const Text('Pilih Tema'),
-                        children: [
-                          for (final mode in ThemeMode.values)
+                          for (final sec in const [0, 60, 300])
                             SimpleDialogOption(
-                              onPressed: () => Navigator.pop(ctx, mode),
+                              onPressed: () => Navigator.pop(ctx, sec),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 6,
                                 ),
-                                child: Text(
-                                  _themeLabel(mode),
-                                  style: tt.bodyLarge,
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        _autoLockLabel(sec),
+                                        style: tt.bodyLarge,
+                                      ),
+                                    ),
+                                    if (sec == settings.autoLockSeconds)
+                                      Icon(
+                                        Icons.check_rounded,
+                                        size: 20,
+                                        color: accent,
+                                      ),
+                                  ],
                                 ),
                               ),
                             ),
                         ],
                       ),
                     );
-                    if (picked != null) await notifier.setThemeMode(picked);
-                  },
-                ),
-                const Divider(height: 1),
-                SwitchListTile(
-                  secondary: const Icon(Icons.vibration_rounded),
-                  title: const Text('Getaran sentuh (Haptic)'),
-                  subtitle: const Text(
-                    'Getaran halus saat tekan keypad, simpan, dan hapus',
-                  ),
-                  value: settings.hapticsEnabled,
-                  onChanged: notifier.setHapticsEnabled,
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 16),
-          _SectionTitle('Pengingat Harian'),
-          Card(
-            child: Column(
-              children: [
-                SwitchListTile(
-                  secondary: const Icon(Icons.notifications_outlined),
-                  title: const Text('Ingatkan catat transaksi'),
-                  subtitle: const Text('Sudah catat pengeluaran hari ini?'),
-                  value: settings.reminderEnabled,
-                  onChanged: (v) async {
-                    await notifier.setReminder(enabled: v);
-                    await ref
-                        .read(notificationServiceProvider)
-                        .scheduleDailyReminder(
-                          enabled: v,
-                          hour: settings.reminderHour,
-                          minute: settings.reminderMinute,
-                        );
-                  },
-                ),
-                if (settings.reminderEnabled) ...[
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(Icons.access_time_rounded),
-                    title: const Text('Jam pengingat'),
-                    trailing: Text(
-                      '${settings.reminderHour.toString().padLeft(2, '0')}:${settings.reminderMinute.toString().padLeft(2, '0')}',
-                      style: tt.titleMedium,
-                    ),
-                    onTap: () async {
-                      final picked = await showTimePicker(
-                        context: context,
-                        initialTime: TimeOfDay(
-                          hour: settings.reminderHour,
-                          minute: settings.reminderMinute,
-                        ),
-                      );
-                      if (picked != null) {
-                        await notifier.setReminder(
-                          enabled: true,
-                          hour: picked.hour,
-                          minute: picked.minute,
-                        );
-                        await ref
-                            .read(notificationServiceProvider)
-                            .scheduleDailyReminder(
-                              enabled: true,
-                              hour: picked.hour,
-                              minute: picked.minute,
-                            );
-                      }
-                    },
-                  ),
-                ],
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 16),
-          _SectionTitle('Keamanan & Privasi'),
-          Card(
-            child: Column(
-              children: [
-                SwitchListTile(
-                  secondary: const Icon(Icons.lock_outline_rounded),
-                  title: const Text('Kunci PIN (4–6 digit)'),
-                  subtitle: const Text(
-                    'Lindungi aplikasi dengan PIN terenkripsi lokal',
-                  ),
-                  value: settings.pinEnabled,
-                  onChanged: (enable) async {
-                    if (enable) {
-                      await Navigator.of(context).push<bool>(
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              const PinLockScreen(mode: PinScreenMode.setup),
-                        ),
-                      );
-                    } else {
-                      await ref.read(securityServiceProvider).clearPin();
-                      await notifier.setPinEnabled(false);
-                      await notifier.setBiometricEnabled(false);
+                    if (picked != null) {
+                      await notifier.setAutoLockSeconds(picked);
                     }
                   },
                 ),
-                if (settings.pinEnabled) ...[
-                  const Divider(height: 1),
-                  SwitchListTile(
-                    secondary: const Icon(Icons.fingerprint_rounded),
-                    title: const Text('Buka dengan Sidik Jari / Biometrik'),
-                    value: settings.biometricEnabled,
-                    onChanged: (v) async {
-                      if (v) {
-                        final can = await ref
-                            .read(securityServiceProvider)
-                            .canCheckBiometrics();
-                        if (!can && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Biometrik tidak tersedia di perangkat ini',
-                              ),
-                            ),
-                          );
-                          return;
-                        }
-                      }
-                      await notifier.setBiometricEnabled(v);
-                    },
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(Icons.timer_outlined),
-                    title: const Text('Kunci otomatis di background'),
-                    subtitle: Text(_autoLockLabel(settings.autoLockSeconds)),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () async {
-                      final picked = await showDialog<int>(
-                        context: context,
-                        builder: (ctx) => SimpleDialog(
-                          title: const Text('Waktu Kunci Otomatis'),
-                          children: [
-                            for (final sec in const [0, 60, 300])
-                              SimpleDialogOption(
-                                onPressed: () => Navigator.pop(ctx, sec),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 6,
-                                  ),
-                                  child: Text(
-                                    _autoLockLabel(sec),
-                                    style: tt.bodyLarge,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      );
-                      if (picked != null) {
-                        await notifier.setAutoLockSeconds(picked);
-                      }
-                    },
-                  ),
-                ],
-                const Divider(height: 1),
-                SwitchListTile(
-                  secondary: const Icon(Icons.visibility_off_outlined),
-                  title: const Text('Sembunyikan saldo'),
-                  subtitle: const Text('Tampilkan angka sebagai Rp ••••••'),
-                  value: settings.hideBalances,
-                  onChanged: notifier.setHideBalances,
-                ),
-                const Divider(height: 1),
-                SwitchListTile(
-                  secondary: const Icon(Icons.screenshot_monitor_outlined),
-                  title: const Text('Blokir screenshot & blur recent apps'),
-                  subtitle: const Text(
-                    'Aktifkan perlindungan layar FLAG_SECURE',
-                  ),
-                  value: settings.secureScreen,
-                  onChanged: (v) async {
-                    await notifier.setSecureScreen(v);
-                    await ref
-                        .read(securityServiceProvider)
-                        .setSecureScreenFlag(v);
-                  },
-                ),
               ],
-            ),
+              SwitchListTile(
+                secondary: const _SettingsIconBadge(
+                  Icons.visibility_off_outlined,
+                ),
+                title: const Text('Sembunyikan saldo'),
+                subtitle: const Text('Tampilkan angka sebagai Rp ••••••'),
+                value: settings.hideBalances,
+                onChanged: notifier.setHideBalances,
+              ),
+              SwitchListTile(
+                secondary: const _SettingsIconBadge(
+                  Icons.screenshot_monitor_outlined,
+                ),
+                title: const Text('Blokir screenshot & blur recent apps'),
+                subtitle: const Text('Aktifkan perlindungan layar FLAG_SECURE'),
+                value: settings.secureScreen,
+                onChanged: (v) async {
+                  await notifier.setSecureScreen(v);
+                  await ref
+                      .read(securityServiceProvider)
+                      .setSecureScreenFlag(v);
+                },
+              ),
+            ],
           ),
 
-          const SizedBox(height: 16),
-          const _SectionTitle('Scan Struk & AI Vision (Opsional)'),
-          Card(
+          const NeobankSectionHeader(title: 'Scan Struk & AI Vision'),
+          NeobankCard(
+            padding: EdgeInsets.zero,
             child: ListTile(
-              leading: const Icon(Icons.auto_awesome_outlined),
-              title: const Text('Gemini API Key (Mode AI Pintar)'),
+              leading: _SettingsIconBadge(
+                Icons.document_scanner_outlined,
+                highlighted: hasGeminiKey,
+              ),
+              title: const Text('Gemini API Key (Opsional)'),
               subtitle: Text(
                 hasGeminiKey
                     ? 'Terpasang — Scan struk memakai AI Vision + fallback OCR Offline'
                     : 'Opsional — tanpa key, Scan Struk tetap jalan 100% offline (ML Kit)',
               ),
-              trailing: const Icon(Icons.chevron_right_rounded),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  NeobankStatusPill(
+                    label: hasGeminiKey ? 'Hybrid' : 'Offline',
+                    color: hasGeminiKey ? accent : AppColors.textMuted(context),
+                    backgroundColor: hasGeminiKey
+                        ? null
+                        : AppColors.surfaceSubtle(context),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(Icons.chevron_right_rounded, size: 20, color: subtle),
+                ],
+              ),
               onTap: () => _showGeminiApiKeyDialog(context, ref, hasGeminiKey),
             ),
           ),
 
-          const SizedBox(height: 16),
-          const _SectionTitle('Pembaruan Aplikasi'),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.info_outline_rounded),
-                  title: const Text('Versi Aplikasi'),
-                  subtitle: Text(
-                    appVersion != null
-                        ? 'v${appVersion.versionName} (Build ${appVersion.versionCode})'
-                        : 'Memuat versi...',
-                  ),
+          const NeobankSectionHeader(title: 'Pembaruan Aplikasi'),
+          NeobankGroupedCard(
+            children: [
+              ListTile(
+                leading: const _SettingsIconBadge(Icons.info_outline_rounded),
+                title: const Text('Versi Aplikasi'),
+                subtitle: Text(
+                  appVersion != null
+                      ? 'v${appVersion.versionName} (Build ${appVersion.versionCode})'
+                      : 'Memuat versi...',
                 ),
-                const Divider(height: 1),
-                SwitchListTile(
-                  secondary: const Icon(Icons.system_update_rounded),
-                  title: const Text('Cek pembaruan & notifikasi rilis baru'),
-                  subtitle: const Text(
-                    'Cek saat aplikasi dibuka + notifikasi 1x/hari (hemat baterai, hanya saat ada internet & rilis baru)',
-                  ),
-                  value: settings.autoCheckUpdate,
-                  onChanged: (v) async {
-                    await notifier.setAutoCheckUpdate(v);
-                    await ref
-                        .read(updateServiceProvider)
-                        .syncBackgroundUpdateWorker(enabled: v);
-                  },
+              ),
+              SwitchListTile(
+                secondary: const _SettingsIconBadge(
+                  Icons.system_update_rounded,
                 ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.key_rounded),
-                  title: const Text('Token GitHub (untuk repo Private)'),
-                  subtitle: Text(
-                    hasToken
-                        ? 'Terpasang (tersimpan terenkripsi di perangkat)'
-                        : 'Opsional — kosongkan jika repo GitHub bersifat Public',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => _showGitHubTokenDialog(context, ref, hasToken),
+                title: const Text('Cek pembaruan & notifikasi rilis baru'),
+                subtitle: const Text(
+                  'Cek saat aplikasi dibuka + notifikasi 1x/hari saat ada internet & rilis baru',
                 ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.refresh_rounded),
-                  title: const Text('Cek Pembaruan Sekarang'),
-                  subtitle: const Text(
-                    'Unduh & pasang versi terbaru langsung dari aplikasi',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () async {
+                value: settings.autoCheckUpdate,
+                onChanged: (v) async {
+                  await notifier.setAutoCheckUpdate(v);
+                  await ref
+                      .read(updateServiceProvider)
+                      .syncBackgroundUpdateWorker(enabled: v);
+                },
+              ),
+              ListTile(
+                leading: _SettingsIconBadge(
+                  Icons.key_rounded,
+                  highlighted: hasToken,
+                ),
+                title: const Text('Token GitHub (repo Private)'),
+                subtitle: Text(
+                  hasToken
+                      ? 'Terpasang (tersimpan terenkripsi di perangkat)'
+                      : 'Opsional — kosongkan jika repo GitHub bersifat Public',
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (hasToken) const NeobankStatusPill(label: 'Aktif'),
+                    const SizedBox(width: 4),
+                    Icon(Icons.chevron_right_rounded, size: 20, color: subtle),
+                  ],
+                ),
+                onTap: () => _showGitHubTokenDialog(context, ref, hasToken),
+              ),
+              ListTile(
+                leading: const _SettingsIconBadge(Icons.refresh_rounded),
+                title: const Text('Cek Pembaruan Sekarang'),
+                subtitle: const Text(
+                  'Unduh & pasang versi terbaru langsung dari aplikasi',
+                ),
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: subtle,
+                ),
+                onTap: () async {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Memeriksa pembaruan dari GitHub...'),
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                  final result = await ref
+                      .read(updateServiceProvider)
+                      .checkForUpdate();
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                  if (result.errorMessage != null) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Memeriksa pembaruan dari GitHub...'),
-                        duration: Duration(seconds: 2),
+                      SnackBar(
+                        content: Text(result.errorMessage!),
+                        duration: const Duration(seconds: 6),
                       ),
                     );
-                    final result = await ref
-                        .read(updateServiceProvider)
-                        .checkForUpdate();
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                    if (result.errorMessage != null) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(result.errorMessage!),
-                          duration: const Duration(seconds: 6),
+                    return;
+                  }
+                  if (result.availableUpdate != null) {
+                    await showUpdateAvailableSheet(
+                      context,
+                      currentVersion: result.currentVersion,
+                      update: result.availableUpdate!,
+                      allowSkip: false,
+                    );
+                  } else {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Sakuin v${result.currentVersion} sudah versi terbaru',
                         ),
-                      );
-                      return;
-                    }
-                    if (result.availableUpdate != null) {
-                      await showUpdateAvailableSheet(
-                        context,
-                        currentVersion: result.currentVersion,
-                        update: result.availableUpdate!,
-                        allowSkip: false,
-                      );
-                    } else {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Sakuin v${result.currentVersion} sudah versi terbaru',
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                ),
-              ],
-            ),
+                      ),
+                    );
+                  }
+                },
+              ),
+            ],
           ),
 
-          const SizedBox(height: 20),
+          const SizedBox(height: 28),
           Center(
             child: Text(
               appVersion != null
                   ? 'Sakuin v${appVersion.versionName} (Build ${appVersion.versionCode}) • Offline-first'
                   : 'Sakuin • Offline-first • Tanpa server & tanpa iklan',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              style: tt.bodySmall?.copyWith(
+                color: subtle,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ],
@@ -485,7 +579,7 @@ class SettingsScreen extends ConsumerWidget {
                 '3. Repository permissions → Contents: Read-only.\n'
                 '4. Salin token lalu tempel di bawah.',
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               TextField(
                 controller: controller,
                 obscureText: true,
@@ -503,7 +597,10 @@ class SettingsScreen extends ConsumerWidget {
           if (hasToken)
             TextButton(
               onPressed: () => Navigator.pop(ctx, '__DELETE__'),
-              child: const Text('Hapus Token'),
+              child: Text(
+                'Hapus Token',
+                style: TextStyle(color: AppColors.expense(ctx)),
+              ),
             ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -568,12 +665,12 @@ class SettingsScreen extends ConsumerWidget {
               children: [
                 const Text(
                   'Tanpa API key, Scan Struk tetap berjalan 100% offline dengan Google ML Kit.\n\n'
-                  'Jika ingin hasil pecah item & deteksi diskon/PPN jauh lebih akurat:\n'
+                  'Jika ingin hasil pecah item & deteksi diskon/PPN lebih akurat:\n'
                   '1. Buka aistudio.google.com/apikey dengan akun Google.\n'
                   '2. Klik "Create API key" (gratis).\n'
                   '3. Salin API key lalu tempel di bawah (tersimpan terenkripsi lokal di HP).',
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 TextField(
                   controller: controller,
                   obscureText: true,
@@ -584,7 +681,7 @@ class SettingsScreen extends ConsumerWidget {
                     hintText: 'AIza...',
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 OutlinedButton.icon(
                   onPressed: testing
                       ? null
@@ -626,13 +723,13 @@ class SettingsScreen extends ConsumerWidget {
                   label: Text(testing ? 'Menguji...' : 'Uji Koneksi Gemini'),
                 ),
                 if (testStatus != null) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Text(
                     testStatus!,
                     style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                       color: testOk
-                          ? Colors.green
-                          : Theme.of(ctx).colorScheme.error,
+                          ? AppColors.income(ctx)
+                          : AppColors.expense(ctx),
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -644,7 +741,10 @@ class SettingsScreen extends ConsumerWidget {
             if (hasKey)
               TextButton(
                 onPressed: () => Navigator.pop(ctx, '__DELETE__'),
-                child: const Text('Hapus Key'),
+                child: Text(
+                  'Hapus Key',
+                  style: TextStyle(color: AppColors.expense(ctx)),
+                ),
               ),
             TextButton(
               onPressed: () => Navigator.pop(ctx),
@@ -682,7 +782,7 @@ class SettingsScreen extends ConsumerWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Gemini API Key tersimpan terenkripsi! Mode Hybrid aktif.',
+            'Gemini API Key tersimpan terenkripsi. Mode Hybrid aktif.',
           ),
         ),
       );
@@ -690,19 +790,30 @@ class SettingsScreen extends ConsumerWidget {
   }
 }
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
+class _SettingsIconBadge extends StatelessWidget {
+  const _SettingsIconBadge(this.icon, {this.highlighted = false});
 
-  final String text;
+  final IconData icon;
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.titleSmall
-            ?.copyWith(color: Theme.of(context).colorScheme.primary),
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: highlighted
+            ? AppColors.accentSoft(context)
+            : AppColors.surfaceSubtle(context),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      alignment: Alignment.center,
+      child: Icon(
+        icon,
+        size: 19,
+        color: highlighted
+            ? AppColors.accent(context)
+            : AppColors.textPrimary(context),
       ),
     );
   }

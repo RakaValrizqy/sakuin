@@ -4,6 +4,7 @@ import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/utils/amount_parser.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/budget/budget_providers.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 
@@ -69,51 +70,67 @@ class _BudgetFormSheetState extends ConsumerState<BudgetFormSheet> {
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              widget.existing == null
+            NeobankSheetHeader(
+              title: widget.existing == null
                   ? 'Atur Anggaran Bulanan'
                   : 'Edit Anggaran',
-              style: tt.headlineSmall,
+              subtitle: 'Tetapkan batas pengeluaran per periode',
+              showDivider: true,
             ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<int?>(
-              initialValue: _categoryId,
-              decoration: const InputDecoration(labelText: 'Target anggaran'),
-              items: [
-                const DropdownMenuItem<int?>(
-                  value: null,
-                  child: Text('Total Pengeluaran Bulanan'),
-                ),
-                for (final c in categories)
-                  DropdownMenuItem<int?>(value: c.id, child: Text(c.name)),
-              ],
-              onChanged: widget.existing == null
-                  ? (v) => setState(() => _categoryId = v)
-                  : null,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _amountCtrl,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              inputFormatters: [ThousandsSeparatorInputFormatter()],
-              decoration: const InputDecoration(
-                labelText: 'Batas anggaran per periode',
-                prefixText: 'Rp ',
-                hintText: '1.500.000',
-              ),
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: _saving ? null : _save,
-                child: const Text('Simpan Anggaran'),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<int?>(
+                    initialValue: _categoryId,
+                    decoration: const InputDecoration(
+                      labelText: 'Target anggaran',
+                    ),
+                    items: [
+                      const DropdownMenuItem<int?>(
+                        value: null,
+                        child: Text('Total Pengeluaran Bulanan'),
+                      ),
+                      for (final c in categories)
+                        DropdownMenuItem<int?>(
+                          value: c.id,
+                          child: Text(c.name),
+                        ),
+                    ],
+                    onChanged: widget.existing == null
+                        ? (v) => setState(() => _categoryId = v)
+                        : null,
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _amountCtrl,
+                    autofocus: true,
+                    keyboardType: TextInputType.number,
+                    style: tt.titleMedium?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                    inputFormatters: [ThousandsSeparatorInputFormatter()],
+                    decoration: const InputDecoration(
+                      labelText: 'Batas anggaran per periode',
+                      prefixText: 'Rp ',
+                      hintText: '1.500.000',
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: _saving ? null : _save,
+                      child: const Text('Simpan Anggaran'),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

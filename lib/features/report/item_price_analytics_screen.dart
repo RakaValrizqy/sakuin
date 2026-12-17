@@ -6,6 +6,7 @@ import 'package:sakuin/core/db/db_provider.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/widgets/empty_state.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 
 /// Layar Analitik Harga & Riwayat per Item:
@@ -57,8 +58,8 @@ class _ItemPriceAnalyticsScreenState
   @override
   Widget build(BuildContext context) {
     ref.listen<int>(transactionRevisionProvider, (_, _) => _load());
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final muted = AppColors.textMuted(context);
 
     final totalSpentAll = _items.fold<int>(0, (s, i) => s + i.totalSpent);
     final totalQtyAll = _items.fold<int>(0, (s, i) => s + i.totalQty);
@@ -68,19 +69,26 @@ class _ItemPriceAnalyticsScreenState
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
             child: Column(
               children: [
                 TextField(
                   controller: _searchCtrl,
                   onChanged: (_) => _load(),
                   decoration: InputDecoration(
-                    hintText: 'Cari nama item atau merchant...',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    isDense: true,
+                    hintText: 'Cari nama item atau merchant',
+                    prefixIcon: Icon(
+                      Icons.search_rounded,
+                      size: 20,
+                      color: muted,
+                    ),
                     suffixIcon: _searchCtrl.text.isNotEmpty
                         ? IconButton(
-                            icon: const Icon(Icons.clear_rounded),
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: muted,
+                            ),
                             onPressed: () {
                               _searchCtrl.clear();
                               _load();
@@ -89,45 +97,33 @@ class _ItemPriceAnalyticsScreenState
                         : null,
                   ),
                 ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SegmentedButton<String>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(
-                            value: 'expense',
-                            label: Text('Pengeluaran'),
-                          ),
-                          ButtonSegment(
-                            value: 'income',
-                            label: Text('Pemasukan'),
-                          ),
-                        ],
-                        selected: {_type},
-                        onSelectionChanged: (s) {
-                          setState(() {
-                            _type = s.first;
-                            _loading = true;
-                          });
-                          _load();
-                        },
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 12),
+                _TypeSegmentedToggle(
+                  value: _type,
+                  onChanged: (next) {
+                    if (next == _type) return;
+                    setState(() {
+                      _type = next;
+                      _loading = true;
+                    });
+                    _load();
+                  },
                 ),
                 if (!_loading && _items.isNotEmpty) ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
+                      horizontal: 14,
+                      vertical: 10,
                     ),
                     decoration: BoxDecoration(
-                      color: cs.primaryContainer.withValues(alpha: 0.35),
+                      color: AppColors.surfaceSubtle(context),
                       borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.border(context),
+                        width: 1,
+                      ),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -135,16 +131,18 @@ class _ItemPriceAnalyticsScreenState
                         Text(
                           '${_items.length} item unik • $totalQtyAll qty',
                           style: tt.labelMedium?.copyWith(
-                            color: cs.onSurfaceVariant,
+                            color: muted,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                         Text(
                           CurrencyFormatter.format(totalSpentAll),
-                          style: tt.labelLarge?.copyWith(
-                            fontWeight: FontWeight.w800,
+                          style: tt.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
                             color: _type == 'expense'
                                 ? AppColors.expense(context)
                                 : AppColors.income(context),
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ],
@@ -161,12 +159,12 @@ class _ItemPriceAnalyticsScreenState
                 ? const EmptyState(
                     icon: Icons.insights_rounded,
                     title: 'Belum ada data item',
-                    subtitle: 'Isi nama item saat mencatat transaksi untuk memantau riwayat & tren harga per satuan secara otomatis.',
+                    subtitle: 'Isi nama item saat mencatat transaksi untuk memantau riwayat dan tren harga per satuan secara otomatis.',
                   )
                 : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
                     itemCount: _items.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
                     itemBuilder: (_, idx) {
                       final item = _items[idx];
                       final pct = item.priceDeltaPercent;
@@ -174,153 +172,185 @@ class _ItemPriceAnalyticsScreenState
                       final isRising = delta != null && delta > 0;
                       final isFalling = delta != null && delta < 0;
 
-                      return Card(
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(18),
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => ItemPriceDetailScreen(
-                                normalizedName: item.normalizedName,
-                                displayName: item.displayName,
-                                type: _type,
-                              ),
+                      return NeobankCard(
+                        padding: const EdgeInsets.all(16),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => ItemPriceDetailScreen(
+                              normalizedName: item.normalizedName,
+                              displayName: item.displayName,
+                              type: _type,
                             ),
                           ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
                               children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        item.displayName,
-                                        style: tt.titleSmall?.copyWith(
-                                          fontWeight: FontWeight.w700,
+                                Expanded(
+                                  child: Text(
+                                    item.displayName,
+                                    style: tt.titleSmall,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                if (pct != null && delta != 0)
+                                  NeobankStatusPill(
+                                    label: '${pct.abs().toStringAsFixed(0)}%',
+                                    icon: isRising
+                                        ? Icons.arrow_upward_rounded
+                                        : Icons.arrow_downward_rounded,
+                                    color: isRising
+                                        ? AppColors.expense(context)
+                                        : AppColors.income(context),
+                                  )
+                                else if (item.txCount >= 2 &&
+                                    !isRising &&
+                                    !isFalling)
+                                  NeobankStatusPill(
+                                    label: 'Stabil',
+                                    color: muted,
+                                    backgroundColor: AppColors.surfaceSubtle(
+                                      context,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Terakhir ${CurrencyFormatter.format(item.latestUnitPrice)}/item',
+                                        style: tt.bodyMedium?.copyWith(
+                                          fontWeight: FontWeight.w500,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
                                         ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '${item.txCount}x transaksi • ${item.totalQty} qty${item.lastMerchantName != null ? ' • ${item.lastMerchantName}' : ''}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    if (pct != null && delta != 0)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color:
-                                              (isRising
-                                                      ? AppColors.expense(
-                                                          context,
-                                                        )
-                                                      : AppColors.income(
-                                                          context,
-                                                        ))
-                                                  .withValues(alpha: 0.14),
-                                          borderRadius: BorderRadius.circular(
-                                            8,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          '${isRising ? '▲' : '▼'} ${pct.abs().toStringAsFixed(0)}%',
-                                          style: tt.labelSmall?.copyWith(
-                                            color: isRising
-                                                ? AppColors.expense(context)
-                                                : AppColors.income(context),
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      )
-                                    else if (item.txCount >= 2 &&
-                                        !isRising &&
-                                        !isFalling)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: cs.surfaceContainerHighest,
-                                          borderRadius: BorderRadius.circular(
-                                            8,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          'Stabil',
-                                          style: tt.labelSmall?.copyWith(
-                                            color: cs.onSurfaceVariant,
-                                          ),
+                                        style: tt.bodySmall?.copyWith(
+                                          color: muted,
                                         ),
                                       ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
-                                const SizedBox(height: 6),
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
+                                const SizedBox(width: 12),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Terakhir: ${CurrencyFormatter.format(item.latestUnitPrice)}/item',
-                                          style: tt.bodyMedium?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        Text(
-                                          '${item.txCount}x transaksi • ${item.totalQty} qty${item.lastMerchantName != null ? ' • ${item.lastMerchantName}' : ''}',
-                                          style: tt.bodySmall?.copyWith(
-                                            color: cs.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
+                                    Text(
+                                      CurrencyFormatter.formatCompact(
+                                        item.totalSpent,
+                                      ),
+                                      style: tt.titleSmall?.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                        color: _type == 'expense'
+                                            ? AppColors.expense(context)
+                                            : AppColors.income(context),
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
                                     ),
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.end,
-                                      children: [
-                                        Text(
-                                          CurrencyFormatter.formatCompact(
-                                            item.totalSpent,
-                                          ),
-                                          style: tt.titleSmall?.copyWith(
-                                            fontWeight: FontWeight.w800,
-                                            color: _type == 'expense'
-                                                ? AppColors.expense(context)
-                                                : AppColors.income(context),
-                                          ),
-                                        ),
-                                        if (item.minUnitPrice !=
-                                            item.maxUnitPrice)
-                                          Text(
-                                            '${CurrencyFormatter.formatCompact(item.minUnitPrice)}–${CurrencyFormatter.formatCompact(item.maxUnitPrice)}',
-                                            style: tt.labelSmall?.copyWith(
-                                              color: cs.onSurfaceVariant,
-                                            ),
-                                          )
-                                        else
-                                          Text(
-                                            'Rata2 ${CurrencyFormatter.formatCompact(item.avgUnitPrice)}',
-                                            style: tt.labelSmall?.copyWith(
-                                              color: cs.onSurfaceVariant,
-                                            ),
-                                          ),
-                                      ],
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      item.minUnitPrice != item.maxUnitPrice
+                                          ? '${CurrencyFormatter.formatCompact(item.minUnitPrice)} – ${CurrencyFormatter.formatCompact(item.maxUnitPrice)}'
+                                          : 'Rata-rata ${CurrencyFormatter.formatCompact(item.avgUnitPrice)}',
+                                      style: tt.labelSmall?.copyWith(
+                                        color: muted,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
                                     ),
                                   ],
                                 ),
                               ],
                             ),
-                          ),
+                          ],
                         ),
                       );
                     },
                   ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TypeSegmentedToggle extends StatelessWidget {
+  const _TypeSegmentedToggle({required this.value, required this.onChanged});
+
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceSubtle(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border(context), width: 1),
+      ),
+      child: Row(
+        children: [
+          for (final entry in const [
+            ('expense', 'Pengeluaran'),
+            ('income', 'Pemasukan'),
+          ])
+            Expanded(
+              child: GestureDetector(
+                onTap: () => onChanged(entry.$1),
+                behavior: HitTestBehavior.opaque,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: BoxDecoration(
+                    color: value == entry.$1
+                        ? AppColors.surface(context)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(10),
+                    border: value == entry.$1
+                        ? Border.all(color: AppColors.border(context), width: 1)
+                        : null,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    entry.$2,
+                    style: tt.labelLarge?.copyWith(
+                      fontSize: 13.5,
+                      fontWeight: value == entry.$1
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                      color: value == entry.$1
+                          ? AppColors.accent(context)
+                          : AppColors.textMuted(context),
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -369,8 +399,8 @@ class _ItemPriceDetailScreenState extends ConsumerState<ItemPriceDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final muted = AppColors.textMuted(context);
 
     final totalQty = _history.fold<int>(0, (s, e) => s + e.quantity);
     final totalSpent = _history.fold<int>(0, (s, e) => s + e.amount);
@@ -395,31 +425,34 @@ class _ItemPriceDetailScreenState extends ConsumerState<ItemPriceDetailScreen> {
               subtitle: 'Belum ada transaksi untuk item ini.',
             )
           : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
               children: [
                 // 1. Ringkasan Harga Satuan
-                Card(
-                  color: cs.primaryContainer.withValues(alpha: 0.35),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Harga Terakhir per Item',
-                          style: tt.labelMedium?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
+                NeobankCard(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Harga terakhir per item',
+                        style: tt.labelMedium?.copyWith(color: muted),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        CurrencyFormatter.format(_history.first.unitPrice),
+                        style: tt.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          CurrencyFormatter.format(_history.first.unitPrice),
-                          style: tt.headlineMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
+                      ),
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceSubtle(context),
+                          borderRadius: BorderRadius.circular(14),
                         ),
-                        const SizedBox(height: 12),
-                        Row(
+                        child: Row(
                           children: [
                             Expanded(
                               child: _StatCol(
@@ -443,152 +476,189 @@ class _ItemPriceDetailScreenState extends ConsumerState<ItemPriceDetailScreen> {
                             ),
                           ],
                         ),
-                        const Divider(height: 20),
-                        Text(
-                          'Total: ${_history.length}x beli • $totalQty item • ${CurrencyFormatter.format(totalSpent)}',
-                          style: tt.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                            fontWeight: FontWeight.w600,
-                          ),
+                      ),
+                      Divider(height: 28, color: AppColors.border(context)),
+                      Text(
+                        'Total ${_history.length}x beli • $totalQty item • ${CurrencyFormatter.format(totalSpent)}',
+                        style: tt.bodySmall?.copyWith(
+                          color: muted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 14),
 
                 // 2. Grafik Tren Harga Satuan (jika >= 2 titik)
                 if (_history.length >= 2) ...[
-                  Text('Tren Harga per Item', style: tt.titleMedium),
-                  const SizedBox(height: 8),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: SizedBox(
-                        height: 130,
-                        child: _PriceTrendChart(
-                          points: _history.reversed.toList(),
-                          lineColor: cs.primary,
-                          labelColor: cs.onSurfaceVariant,
-                        ),
+                  const NeobankSectionHeader(title: 'Tren Harga per Item'),
+                  NeobankCard(
+                    padding: const EdgeInsets.all(20),
+                    child: SizedBox(
+                      height: 140,
+                      child: _PriceTrendChart(
+                        points: _history.reversed.toList(),
+                        lineColor: AppColors.accent(context),
+                        gridColor: AppColors.border(context),
+                        surfaceColor: AppColors.surface(context),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 14),
                 ],
 
                 // 3. Perbandingan Harga per Merchant
                 if (_merchants.isNotEmpty) ...[
-                  Text('Perbandingan per Merchant', style: tt.titleMedium),
-                  const SizedBox(height: 8),
-                  Card(
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(
-                      children: [
-                        for (var i = 0; i < _merchants.length; i++) ...[
-                          if (i > 0) const Divider(height: 1),
-                          ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: cs.secondaryContainer,
-                              child: Icon(
-                                Icons.storefront_rounded,
-                                size: 18,
-                                color: cs.onSecondaryContainer,
-                              ),
-                            ),
-                            title: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    _merchants[i].merchantName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                  const NeobankSectionHeader(
+                    title: 'Perbandingan per Merchant',
+                  ),
+                  NeobankGroupedCard(
+                    children: [
+                      for (var i = 0; i < _merchants.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: AppColors.surfaceSubtle(context),
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
-                                if (i == 0 && _merchants.length > 1)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
+                                child: Icon(
+                                  Icons.storefront_outlined,
+                                  size: 18,
+                                  color: AppColors.textMuted(context),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            _merchants[i].merchantName,
+                                            style: tt.titleSmall,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        if (i == 0 &&
+                                            _merchants.length > 1) ...[
+                                          const SizedBox(width: 8),
+                                          NeobankStatusPill(
+                                            label: 'Termurah',
+                                            color: AppColors.income(context),
+                                          ),
+                                        ],
+                                      ],
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.income(context)
-                                          .withValues(alpha: 0.16),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      'Termurah',
-                                      style: tt.labelSmall?.copyWith(
-                                        color: AppColors.income(context),
-                                        fontWeight: FontWeight.w700,
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${_merchants[i].txCount}x beli • ${_merchants[i].totalQty} qty • Terakhir ${CurrencyFormatter.formatCompact(_merchants[i].latestUnitPrice)}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: tt.bodySmall?.copyWith(
+                                        color: muted,
                                       ),
                                     ),
-                                  ),
-                              ],
-                            ),
-                            subtitle: Text(
-                              '${_merchants[i].txCount}x beli • ${_merchants[i].totalQty} qty • Terakhir ${CurrencyFormatter.formatCompact(_merchants[i].latestUnitPrice)}',
-                            ),
-                            trailing: Text(
-                              '${CurrencyFormatter.formatCompact(_merchants[i].avgUnitPrice)}/item',
-                              style: tt.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
+                                  ],
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 10),
+                              Text(
+                                '${CurrencyFormatter.formatCompact(_merchants[i].avgUnitPrice)}/item',
+                                style: tt.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ],
-                    ),
+                        ),
+                    ],
                   ),
-                  const SizedBox(height: 14),
                 ],
 
                 // 4. Linimasa Pembelian
-                Text('Riwayat Pembelian', style: tt.titleMedium),
-                const SizedBox(height: 8),
-                Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < _history.length; i++) ...[
-                        if (i > 0) const Divider(height: 1),
-                        Builder(
-                          builder: (_) {
-                            final pt = _history[i];
-                            final dt = DateTime.fromMillisecondsSinceEpoch(
-                              pt.occurredAt,
-                            ).toLocal();
-                            final sub = <String>[
-                              AppDateUtils.formatDayDate(dt),
-                              if (pt.merchantName != null) pt.merchantName!,
-                              pt.walletName,
-                              if (pt.pocketName != null) 'Pos ${pt.pocketName}',
-                            ];
-                            return ListTile(
-                              title: Text(
-                                pt.quantity > 1
-                                    ? '${pt.quantity}x @${CurrencyFormatter.format(pt.unitPrice)}'
-                                    : CurrencyFormatter.format(pt.unitPrice),
-                                style: tt.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w700,
+                const NeobankSectionHeader(title: 'Riwayat Pembelian'),
+                NeobankGroupedCard(
+                  children: [
+                    for (final pt in _history)
+                      Builder(
+                        builder: (_) {
+                          final dt = DateTime.fromMillisecondsSinceEpoch(
+                            pt.occurredAt,
+                          ).toLocal();
+                          final sub = <String>[
+                            AppDateUtils.formatDayDate(dt),
+                            if (pt.merchantName != null) pt.merchantName!,
+                            pt.walletName,
+                            if (pt.pocketName != null) 'Pos ${pt.pocketName}',
+                          ];
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 14,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        pt.quantity > 1
+                                            ? '${pt.quantity}x @${CurrencyFormatter.format(pt.unitPrice)}'
+                                            : CurrencyFormatter.format(
+                                                pt.unitPrice,
+                                              ),
+                                        style: tt.titleSmall?.copyWith(
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        sub.join(' • '),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: tt.bodySmall?.copyWith(
+                                          color: muted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              subtitle: Text(sub.join(' • ')),
-                              trailing: Text(
-                                CurrencyFormatter.format(pt.amount),
-                                style: tt.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  color: widget.type == 'expense'
-                                      ? AppColors.expense(context)
-                                      : AppColors.income(context),
+                                const SizedBox(width: 12),
+                                Text(
+                                  CurrencyFormatter.format(pt.amount),
+                                  style: tt.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: widget.type == 'expense'
+                                        ? AppColors.expense(context)
+                                        : AppColors.income(context),
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ],
-                  ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                  ],
                 ),
               ],
             ),
@@ -606,17 +676,20 @@ class _StatCol extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
-        const SizedBox(height: 2),
+        Text(
+          label,
+          style: tt.labelSmall?.copyWith(color: AppColors.textMuted(context)),
+        ),
+        const SizedBox(height: 4),
         Text(
           value,
           style: tt.titleSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: color,
+            fontWeight: FontWeight.w600,
+            color: color ?? AppColors.textPrimary(context),
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
       ],
@@ -628,24 +701,29 @@ class _PriceTrendChart extends StatelessWidget {
   const _PriceTrendChart({
     required this.points,
     required this.lineColor,
-    required this.labelColor,
+    required this.gridColor,
+    required this.surfaceColor,
   });
 
   final List<ItemPricePoint> points;
   final Color lineColor;
-  final Color labelColor;
+  final Color gridColor;
+  final Color surfaceColor;
 
   @override
   Widget build(BuildContext context) {
     final shown = points.length > 20
         ? points.sublist(points.length - 20)
         : points;
-    return CustomPaint(
-      size: Size.infinite,
-      painter: _PriceTrendPainter(
-        points: shown,
-        lineColor: lineColor,
-        labelColor: labelColor,
+    return RepaintBoundary(
+      child: CustomPaint(
+        size: Size.infinite,
+        painter: _PriceTrendPainter(
+          points: shown,
+          lineColor: lineColor,
+          gridColor: gridColor,
+          surfaceColor: surfaceColor,
+        ),
       ),
     );
   }
@@ -655,12 +733,14 @@ class _PriceTrendPainter extends CustomPainter {
   _PriceTrendPainter({
     required this.points,
     required this.lineColor,
-    required this.labelColor,
+    required this.gridColor,
+    required this.surfaceColor,
   });
 
   final List<ItemPricePoint> points;
   final Color lineColor;
-  final Color labelColor;
+  final Color gridColor;
+  final Color surfaceColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -669,11 +749,19 @@ class _PriceTrendPainter extends CustomPainter {
     final maxV = points.map((e) => e.unitPrice).reduce((a, b) => a > b ? a : b);
     final range = (maxV - minV) == 0 ? 1 : (maxV - minV);
 
-    const padTop = 14.0;
-    const padBottom = 18.0;
-    const padX = 10.0;
+    const padTop = 12.0;
+    const padBottom = 14.0;
+    const padX = 8.0;
     final w = size.width - padX * 2;
     final h = size.height - padTop - padBottom;
+
+    final gridPaint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 1;
+    for (var i = 0; i <= 2; i++) {
+      final y = padTop + h * (i / 2);
+      canvas.drawLine(Offset(padX, y), Offset(size.width - padX, y), gridPaint);
+    }
 
     final path = Path();
     final offsets = <Offset>[];
@@ -691,30 +779,26 @@ class _PriceTrendPainter extends CustomPainter {
       }
     }
 
-    final gridPaint = Paint()
-      ..color = labelColor.withValues(alpha: 0.15)
-      ..strokeWidth = 1;
-    canvas.drawLine(
-      Offset(padX, padTop + h),
-      Offset(size.width - padX, padTop + h),
-      gridPaint,
-    );
-
     final strokePaint = Paint()
       ..color = lineColor
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.5
+      ..strokeWidth = 2.2
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     canvas.drawPath(path, strokePaint);
 
+    final haloPaint = Paint()..color = surfaceColor;
     final dotPaint = Paint()..color = lineColor;
-    for (final pt in offsets) {
-      canvas.drawCircle(pt, 3.6, dotPaint);
+    for (var i = 0; i < offsets.length; i++) {
+      final isLatest = i == offsets.length - 1;
+      canvas.drawCircle(offsets[i], isLatest ? 5.5 : 4.2, haloPaint);
+      canvas.drawCircle(offsets[i], isLatest ? 3.8 : 2.8, dotPaint);
     }
   }
 
   @override
   bool shouldRepaint(covariant _PriceTrendPainter oldDelegate) =>
-      oldDelegate.points != points || oldDelegate.lineColor != lineColor;
+      oldDelegate.points != points ||
+      oldDelegate.lineColor != lineColor ||
+      oldDelegate.gridColor != gridColor;
 }

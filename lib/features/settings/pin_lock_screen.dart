@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sakuin/core/constants/app_colors.dart';
 import 'package:sakuin/core/services/security_service.dart';
 import 'package:sakuin/core/services/settings_service.dart';
 import 'package:sakuin/core/utils/haptics.dart';
@@ -117,33 +118,53 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final accent = AppColors.accent(context);
+    final surface = AppColors.surface(context);
+    final border = AppColors.border(context);
+    final muted = AppColors.textMuted(context);
+    final errorColor = AppColors.expense(context);
     final biometricEnabled = ref.watch(
       settingsProvider.select((s) => s.biometricEnabled),
     );
 
     final title = widget.mode == PinScreenMode.unlock
         ? 'Masukkan PIN Sakuin'
-        : (_firstPin == null ? 'Buat PIN Baru (4–6 digit)' : 'Konfirmasi PIN');
+        : (_firstPin == null ? 'Buat PIN Baru' : 'Konfirmasi PIN');
+    final subtitle = widget.mode == PinScreenMode.unlock
+        ? 'Masukkan 4–6 digit PIN untuk membuka aplikasi'
+        : (_firstPin == null
+              ? 'Pilih 4–6 digit angka yang mudah diingat'
+              : 'Ketik ulang PIN yang baru dibuat');
 
-    Widget digitButton(String label, {VoidCallback? onTap, IconData? icon}) {
+    Widget digitButton(
+      String label, {
+      VoidCallback? onTap,
+      IconData? icon,
+      Color? iconColor,
+    }) {
       return SizedBox(
-        width: 76,
-        height: 68,
+        width: 72,
+        height: 72,
         child: Material(
-          color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
-          shape: const CircleBorder(),
+          color: surface,
+          shape: CircleBorder(side: BorderSide(color: border, width: 1)),
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
             customBorder: const CircleBorder(),
             onTap: onTap,
             child: Center(
               child: icon != null
-                  ? Icon(icon, size: 26)
+                  ? Icon(
+                      icon,
+                      size: 24,
+                      color: iconColor ?? AppColors.textPrimary(context),
+                    )
                   : Text(
                       label,
                       style: tt.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
             ),
@@ -160,36 +181,67 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> {
         child: Column(
           children: [
             const Spacer(),
-            Icon(Icons.lock_rounded, size: 48, color: cs.primary),
-            const SizedBox(height: 16),
+            Container(
+              width: 60,
+              height: 60,
+              decoration: BoxDecoration(
+                color: AppColors.accentSoft(context),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: accent.withValues(
+                    alpha: AppColors.isDark(context) ? 0.25 : 0.16,
+                  ),
+                ),
+              ),
+              alignment: Alignment.center,
+              child: Icon(Icons.lock_outline_rounded, size: 28, color: accent),
+            ),
+            const SizedBox(height: 18),
             Text(title, style: tt.headlineSmall),
-            const SizedBox(height: 20),
+            const SizedBox(height: 6),
+            Text(subtitle, style: tt.bodySmall?.copyWith(color: muted)),
+            const SizedBox(height: 24),
 
             // Indikator titik PIN (maks 6)
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 for (var i = 0; i < 6; i++)
-                  Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 8),
-                    width: 16,
-                    height: 16,
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOutCubic,
+                    margin: const EdgeInsets.symmetric(horizontal: 7),
+                    width: i < _entered.length ? 14 : 12,
+                    height: i < _entered.length ? 14 : 12,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: i < _entered.length
-                          ? cs.primary
-                          : cs.outlineVariant.withValues(alpha: 0.5),
+                      color: _error != null
+                          ? errorColor.withValues(alpha: 0.4)
+                          : (i < _entered.length
+                                ? accent
+                                : AppColors.surfaceSubtle(context)),
+                      border: Border.all(
+                        color: _error != null
+                            ? errorColor
+                            : (i < _entered.length
+                                  ? accent
+                                  : AppColors.borderStrong(context)),
+                        width: 1.5,
+                      ),
                     ),
                   ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             SizedBox(
-              height: 24,
+              height: 22,
               child: _error != null
                   ? Text(
                       _error!,
-                      style: tt.bodyMedium?.copyWith(color: cs.error),
+                      style: tt.bodySmall?.copyWith(
+                        color: errorColor,
+                        fontWeight: FontWeight.w500,
+                      ),
                     )
                   : null,
             ),
@@ -197,7 +249,7 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> {
 
             // Keypad angka
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
+              padding: const EdgeInsets.symmetric(horizontal: 36),
               child: Column(
                 children: [
                   Row(
@@ -235,14 +287,16 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> {
                         digitButton(
                           '',
                           icon: Icons.fingerprint_rounded,
+                          iconColor: accent,
                           onTap: _tryBiometric,
                         )
                       else
-                        const SizedBox(width: 76, height: 68),
+                        const SizedBox(width: 72, height: 72),
                       digitButton('0', onTap: () => _appendDigit('0')),
                       digitButton(
                         '',
                         icon: Icons.backspace_outlined,
+                        iconColor: muted,
                         onTap: _backspace,
                       ),
                     ],
@@ -250,9 +304,9 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
+              padding: const EdgeInsets.symmetric(horizontal: 24),
               child: SizedBox(
                 width: double.infinity,
                 child: FilledButton(

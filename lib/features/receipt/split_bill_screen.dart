@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sakuin/core/constants/app_colors.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/services/settings_service.dart';
 import 'package:sakuin/core/utils/amount_parser.dart';
@@ -10,6 +11,7 @@ import 'package:sakuin/core/utils/receipt_parser.dart';
 import 'package:sakuin/core/utils/split_bill_calculator.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
 import 'package:sakuin/features/template/template_picker_sheet.dart';
@@ -647,7 +649,9 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
 
     final res = _result;
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final accent = AppColors.accent(context);
+    final muted = AppColors.textMuted(context);
+    final errorColor = AppColors.expense(context);
     final hasExtras =
         widget.tax > 0 || widget.serviceCharge > 0 || widget.discount > 0;
 
@@ -668,24 +672,21 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 120),
         children: [
           // 1. Daftar Peserta & Pembayar
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Peserta (${_participants.length})', style: tt.titleMedium),
-              FilledButton.tonalIcon(
-                onPressed: () => _addParticipantDialog(people),
-                icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-                label: const Text('Tambah Orang'),
-              ),
-            ],
+          NeobankSectionHeader(
+            title: 'Peserta (${_participants.length})',
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
+            trailing: FilledButton.tonalIcon(
+              onPressed: () => _addParticipantDialog(people),
+              icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+              label: const Text('Tambah Orang'),
+            ),
           ),
-          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
-            runSpacing: 6,
+            runSpacing: 8,
             children: [
               for (final p in _participants)
                 InputChip(
@@ -693,58 +694,55 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
                     p.isSelf
                         ? Icons.person_rounded
                         : Icons.person_outline_rounded,
-                    size: 18,
+                    size: 17,
                   ),
                   label: Text(p.isSelf ? '${p.name} (Kamu)' : p.name),
                   onDeleted: p.isSelf ? null : () => _removeParticipant(p),
                 ),
             ],
           ),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: DropdownButtonFormField<String>(
-                initialValue: _payerId,
-                decoration: const InputDecoration(
-                  labelText: 'Siapa yang membayar struk ini?',
-                  prefixIcon: Icon(Icons.payments_outlined),
-                ),
-                items: [
-                  for (final p in _participants)
-                    DropdownMenuItem(
-                      value: p.id,
-                      child: Text(
-                        p.isSelf ? 'Saya (masuk Piutang teman)' : p.name,
-                      ),
-                    ),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _payerId = v);
-                },
+          const SizedBox(height: 14),
+          NeobankCard(
+            padding: const EdgeInsets.all(16),
+            child: DropdownButtonFormField<String>(
+              initialValue: _payerId,
+              decoration: const InputDecoration(
+                labelText: 'Siapa yang membayar struk ini?',
+                prefixIcon: Icon(Icons.payments_outlined),
               ),
+              items: [
+                for (final p in _participants)
+                  DropdownMenuItem(
+                    value: p.id,
+                    child: Text(
+                      p.isSelf ? 'Saya (masuk Piutang teman)' : p.name,
+                    ),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _payerId = v);
+              },
             ),
           ),
 
           // 2. Pilih Pembeli Tiap Item
-          const SizedBox(height: 18),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text('Pilih Item Tiap Orang', style: tt.titleMedium),
-              ),
-              TextButton.icon(
-                onPressed: _loadItemsFromTemplate,
-                icon: const Icon(Icons.layers_outlined, size: 18),
-                label: const Text('Paket'),
-              ),
-              TextButton.icon(
-                onPressed: () => _addOrEditItemDialog(),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Item'),
-              ),
-            ],
+          NeobankSectionHeader(
+            title: 'Pilih Item Tiap Orang',
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton.icon(
+                  onPressed: _loadItemsFromTemplate,
+                  icon: const Icon(Icons.layers_outlined, size: 17),
+                  label: const Text('Paket'),
+                ),
+                TextButton.icon(
+                  onPressed: () => _addOrEditItemDialog(),
+                  icon: const Icon(Icons.add_rounded, size: 17),
+                  label: const Text('Item'),
+                ),
+              ],
+            ),
           ),
           if (widget.expectedTotal != null) ...[
             Builder(
@@ -752,38 +750,41 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
                 final diff = widget.expectedTotal! - res.grandTotal;
                 final isMatch = diff == 0;
                 return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Card(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: NeobankCard(
                     color: isMatch
-                        ? cs.primaryContainer.withValues(alpha: 0.35)
-                        : cs.tertiaryContainer.withValues(alpha: 0.45),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
+                        ? AppColors.accentSoft(context)
+                        : AppColors.warningContainer(context),
+                    borderColor: (isMatch ? accent : AppColors.warning(context))
+                        .withValues(alpha: 0.3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    radius: 14,
+                    child: Row(
+                      children: [
+                        Icon(
+                          isMatch
+                              ? Icons.check_circle_outline_rounded
+                              : Icons.info_outline_rounded,
+                          size: 18,
+                          color: isMatch ? accent : AppColors.warning(context),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
                             isMatch
-                                ? Icons.check_circle_outline_rounded
-                                : Icons.info_outline_rounded,
-                            size: 18,
-                            color: isMatch ? cs.primary : cs.tertiary,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              isMatch
-                                  ? 'Total item pas dengan QRIS (${CurrencyFormatter.format(widget.expectedTotal!)}). Ketuk item jika ingin dipecah/diedit.'
-                                  : (diff > 0
-                                        ? 'Total QRIS ${CurrencyFormatter.format(widget.expectedTotal!)} • Sisa ${CurrencyFormatter.format(diff)} belum dimasukkan'
-                                        : 'Total item melebihi QRIS sebesar ${CurrencyFormatter.format(diff.abs())}'),
-                              style: tt.bodySmall,
+                                ? 'Total item pas dengan QRIS (${CurrencyFormatter.format(widget.expectedTotal!)}). Ketuk item jika ingin dipecah/diedit.'
+                                : (diff > 0
+                                      ? 'Total QRIS ${CurrencyFormatter.format(widget.expectedTotal!)} • Sisa ${CurrencyFormatter.format(diff)} belum dimasukkan'
+                                      : 'Total item melebihi QRIS sebesar ${CurrencyFormatter.format(diff.abs())}'),
+                            style: tt.bodySmall?.copyWith(
+                              color: AppColors.textPrimary(context),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 );
@@ -792,122 +793,124 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
           ],
           if (!res.allItemsAssigned)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.only(bottom: 10),
               child: Text(
                 '${res.unassignedItems.length} item belum dipilih pembelinya.',
-                style: tt.bodySmall?.copyWith(color: cs.error),
+                style: tt.bodySmall?.copyWith(color: errorColor),
               ),
             ),
           for (var i = 0; i < _items.length; i++) ...[
-            Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: () => _addOrEditItemDialog(editIndex: i),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 2),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      _items[i].name,
-                                      style: tt.titleSmall?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
+            NeobankCard(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => _addOrEditItemDialog(editIndex: i),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _items[i].name,
+                                    style: tt.titleSmall,
                                   ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    CurrencyFormatter.format(_items[i].amount),
-                                    style: tt.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                      color: cs.primary,
-                                    ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  CurrencyFormatter.format(_items[i].amount),
+                                  style: tt.titleSmall?.copyWith(
+                                    color: accent,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
                                   ),
-                                  const SizedBox(width: 4),
-                                  Icon(
-                                    Icons.edit_outlined,
-                                    size: 15,
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ],
-                              ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.edit_outlined,
+                                  size: 15,
+                                  color: muted,
+                                ),
+                              ],
                             ),
                           ),
-                        ),
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                          ),
-                          onPressed: () => _toggleAssignAll(i),
-                          child: const Text('Semua'),
-                        ),
-                        if (_items.length > 1)
-                          IconButton(
-                            tooltip: 'Hapus item',
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                            onPressed: () {
-                              setState(() {
-                                final updated = List<SplitBillItem>.from(_items)
-                                  ..removeAt(i);
-                                _items = updated;
-                              });
-                            },
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final p in _participants)
-                          FilterChip(
-                            label: Text(p.name),
-                            selected: _items[i].assignedPersonIds.contains(
-                              p.id,
-                            ),
-                            onSelected: (_) => _toggleAssignment(i, p.id),
-                          ),
-                      ],
-                    ),
-                    if (_items[i].assignedPersonIds.length > 1)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(
-                          'Patungan ${_items[i].assignedPersonIds.length} orang • ~${CurrencyFormatter.format(_items[i].amount ~/ _items[i].assignedPersonIds.length)}/orang',
-                          style: tt.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                      )
-                    else if (_items[i].assignedPersonIds.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(
-                          'Pilih minimal 1 orang untuk item ini',
-                          style: tt.bodySmall?.copyWith(color: cs.error),
                         ),
                       ),
-                  ],
-                ),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () => _toggleAssignAll(i),
+                        child: const Text('Semua'),
+                      ),
+                      if (_items.length > 1)
+                        IconButton(
+                          tooltip: 'Hapus item',
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: muted,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              final updated = List<SplitBillItem>.from(_items)
+                                ..removeAt(i);
+                              _items = updated;
+                            });
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final p in _participants)
+                        FilterChip(
+                          label: Text(p.name),
+                          selected: _items[i].assignedPersonIds.contains(p.id),
+                          onSelected: (_) => _toggleAssignment(i, p.id),
+                        ),
+                    ],
+                  ),
+                  if (_items[i].assignedPersonIds.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Patungan ${_items[i].assignedPersonIds.length} orang • ~${CurrencyFormatter.format(_items[i].amount ~/ _items[i].assignedPersonIds.length)}/orang',
+                        style: tt.bodySmall?.copyWith(
+                          color: muted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    )
+                  else if (_items[i].assignedPersonIds.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Pilih minimal 1 orang untuk item ini',
+                        style: tt.bodySmall?.copyWith(color: errorColor),
+                      ),
+                    ),
+                ],
               ),
             ),
           ],
 
           if (hasExtras) ...[
-            const SizedBox(height: 6),
-            Card(
+            const SizedBox(height: 4),
+            NeobankCard(
+              padding: EdgeInsets.zero,
               child: SwitchListTile(
                 title: const Text(
                   'Bagi pajak/service/diskon secara proporsional',
@@ -924,261 +927,245 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
           ],
 
           // 3. Ringkasan Pembagian Per Orang
-          const SizedBox(height: 18),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Pembagian Per Orang', style: tt.titleMedium),
-              Text(
-                'Total ${CurrencyFormatter.format(res.grandTotal)}',
-                style: tt.labelLarge?.copyWith(color: cs.primary),
-              ),
-            ],
+          NeobankSectionHeader(
+            title: 'Pembagian Per Orang',
+            trailing: NeobankStatusPill(
+              label: 'Total ${CurrencyFormatter.format(res.grandTotal)}',
+            ),
           ),
-          const SizedBox(height: 8),
           for (final pr in res.personResults) ...[
-            Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 16,
-                          backgroundColor: pr.participant.id == _payer.id
-                              ? cs.primaryContainer
-                              : cs.surfaceContainerHighest,
-                          child: Text(
-                            pr.participant.name[0].toUpperCase(),
-                            style: tt.labelMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
+            NeobankCard(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(16),
+              borderColor: pr.participant.id == _payer.id
+                  ? accent.withValues(
+                      alpha: AppColors.isDark(context) ? 0.35 : 0.25,
+                    )
+                  : null,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: pr.participant.id == _payer.id
+                              ? AppColors.accentSoft(context)
+                              : AppColors.surfaceSubtle(context),
+                          shape: BoxShape.circle,
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  pr.participant.name,
-                                  style: tt.titleMedium,
-                                ),
-                              ),
-                              if (pr.participant.id == _payer.id) ...[
-                                const SizedBox(width: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: cs.primaryContainer,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    'Pembayar',
-                                    style: tt.labelSmall?.copyWith(
-                                      color: cs.onPrimaryContainer,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        AmountText(
-                          amount: pr.total,
-                          style: tt.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: cs.primary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (pr.itemShares.isNotEmpty) ...[
-                      const Divider(height: 16),
-                      for (final share in pr.itemShares)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 3),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  share.sharedByCount > 1
-                                      ? '• ${share.itemName} (÷${share.sharedByCount})'
-                                      : '• ${share.itemName}',
-                                  style: tt.bodySmall,
-                                ),
-                              ),
-                              Text(
-                                CurrencyFormatter.format(share.shareAmount),
-                                style: tt.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                      if (pr.taxShare > 0) _ExtraRow('Pajak', pr.taxShare),
-                      if (pr.serviceShare > 0)
-                        _ExtraRow('Service / Layanan', pr.serviceShare),
-                      if (pr.discountShare > 0)
-                        _ExtraRow('Diskon', -pr.discountShare),
-                    ] else
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
+                        alignment: Alignment.center,
                         child: Text(
-                          'Belum ada item dipilih',
-                          style: tt.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
+                          pr.participant.name[0].toUpperCase(),
+                          style: tt.labelLarge?.copyWith(
+                            color: pr.participant.id == _payer.id
+                                ? accent
+                                : AppColors.textPrimary(context),
                           ),
                         ),
                       ),
-                  ],
-                ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                pr.participant.name,
+                                style: tt.titleMedium,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (pr.participant.id == _payer.id) ...[
+                              const SizedBox(width: 8),
+                              const NeobankStatusPill(label: 'Pembayar'),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      AmountText(
+                        amount: pr.total,
+                        style: tt.titleMedium?.copyWith(color: accent),
+                      ),
+                    ],
+                  ),
+                  if (pr.itemShares.isNotEmpty) ...[
+                    Divider(height: 20, color: AppColors.border(context)),
+                    for (final share in pr.itemShares)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                share.sharedByCount > 1
+                                    ? '• ${share.itemName} (÷${share.sharedByCount})'
+                                    : '• ${share.itemName}',
+                                style: tt.bodySmall?.copyWith(
+                                  color: AppColors.textPrimary(context),
+                                ),
+                              ),
+                            ),
+                            Text(
+                              CurrencyFormatter.format(share.shareAmount),
+                              style: tt.bodySmall?.copyWith(
+                                color: AppColors.textPrimary(context),
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (pr.taxShare > 0) _ExtraRow('Pajak', pr.taxShare),
+                    if (pr.serviceShare > 0)
+                      _ExtraRow('Service / Layanan', pr.serviceShare),
+                    if (pr.discountShare > 0)
+                      _ExtraRow('Diskon', -pr.discountShare),
+                  ] else
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Belum ada item dipilih',
+                        style: tt.bodySmall?.copyWith(color: muted),
+                      ),
+                    ),
+                ],
               ),
             ),
           ],
 
           // 4. Opsi Penyimpanan (3 pilihan eksplisit)
-          const SizedBox(height: 16),
-          Text('Opsi Penyimpanan', style: tt.titleMedium),
-          const SizedBox(height: 8),
-          Card(
-            child: Column(
-              children: [
-                _SaveModeOption(
-                  selected: _saveMode == _SplitSaveMode.debtAndTransaction,
-                  icon: Icons.handshake_rounded,
-                  title: _payer.isSelf
-                      ? 'Simpan ke Riwayat Transaksi & Piutang'
-                      : 'Simpan sebagai Hutang ke ${_payer.name}',
-                  subtitle: _payer.isSelf
-                      ? 'Porsi Saya masuk pengeluaran, porsi teman otomatis jadi Piutang di menu Hutang-Piutang'
-                      : 'Porsi Saya otomatis tercatat sebagai Hutang ke ${_payer.name} di menu Hutang-Piutang',
-                  onTap: () => setState(
-                    () => _saveMode = _SplitSaveMode.debtAndTransaction,
-                  ),
+          const NeobankSectionHeader(title: 'Opsi Penyimpanan'),
+          NeobankGroupedCard(
+            children: [
+              _SaveModeOption(
+                selected: _saveMode == _SplitSaveMode.debtAndTransaction,
+                icon: Icons.handshake_outlined,
+                title: _payer.isSelf
+                    ? 'Simpan ke Riwayat Transaksi & Piutang'
+                    : 'Simpan sebagai Hutang ke ${_payer.name}',
+                subtitle: _payer.isSelf
+                    ? 'Porsi Saya masuk pengeluaran, porsi teman otomatis jadi Piutang di menu Hutang-Piutang'
+                    : 'Porsi Saya otomatis tercatat sebagai Hutang ke ${_payer.name} di menu Hutang-Piutang',
+                onTap: () => setState(
+                  () => _saveMode = _SplitSaveMode.debtAndTransaction,
                 ),
-                const Divider(height: 1),
-                _SaveModeOption(
-                  selected: _saveMode == _SplitSaveMode.regularTransaction,
-                  icon: Icons.receipt_long_rounded,
-                  title: 'Simpan ke Transaksi Biasa saja',
-                  subtitle: 'Catat total struk ke riwayat pengeluaran biasa tanpa membuat catatan hutang/piutang',
-                  onTap: () => setState(
-                    () => _saveMode = _SplitSaveMode.regularTransaction,
-                  ),
+              ),
+              _SaveModeOption(
+                selected: _saveMode == _SplitSaveMode.regularTransaction,
+                icon: Icons.receipt_long_outlined,
+                title: 'Simpan ke Transaksi Biasa saja',
+                subtitle: 'Catat total struk ke riwayat pengeluaran biasa tanpa membuat catatan hutang/piutang',
+                onTap: () => setState(
+                  () => _saveMode = _SplitSaveMode.regularTransaction,
                 ),
-                const Divider(height: 1),
-                _SaveModeOption(
-                  selected: _saveMode == _SplitSaveMode.checkOnly,
-                  icon: Icons.calculate_outlined,
-                  title: 'Tidak Disimpan (Hanya Cek Pembagian)',
-                  subtitle: 'Hanya melihat & membagikan rincian per orang tanpa mengubah saldo/riwayat',
-                  onTap: () =>
-                      setState(() => _saveMode = _SplitSaveMode.checkOnly),
-                ),
-              ],
-            ),
+              ),
+              _SaveModeOption(
+                selected: _saveMode == _SplitSaveMode.checkOnly,
+                icon: Icons.calculate_outlined,
+                title: 'Tidak Disimpan (Hanya Cek Pembagian)',
+                subtitle: 'Hanya melihat & membagikan rincian per orang tanpa mengubah saldo/riwayat',
+                onTap: () =>
+                    setState(() => _saveMode = _SplitSaveMode.checkOnly),
+              ),
+            ],
           ),
 
           // Pengaturan Dompet & Kategori jika mode membutuhkan simpan
           if (_saveMode == _SplitSaveMode.regularTransaction ||
               (_saveMode == _SplitSaveMode.debtAndTransaction &&
                   _payer.isSelf)) ...[
-            const SizedBox(height: 12),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  children: [
-                    if (wallets.isNotEmpty)
-                      DropdownButtonFormField<int>(
-                        initialValue: _walletId,
-                        decoration: const InputDecoration(
-                          labelText: 'Dompet / Saku Pembayar',
-                        ),
-                        items: [
-                          for (final wb in wallets)
-                            DropdownMenuItem(
-                              value: wb.wallet.id,
-                              child: Text(wb.wallet.name),
-                            ),
-                        ],
-                        onChanged: (v) => setState(() {
-                          _walletId = v;
-                          _pocketId = null;
-                        }),
+            const SizedBox(height: 14),
+            NeobankCard(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  if (wallets.isNotEmpty)
+                    DropdownButtonFormField<int>(
+                      initialValue: _walletId,
+                      decoration: const InputDecoration(
+                        labelText: 'Dompet / Saku Pembayar',
                       ),
-                    if (walletPockets.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      DropdownButtonFormField<int?>(
-                        initialValue: _pocketId,
-                        decoration: const InputDecoration(
-                          labelText: 'Pos Budget Saku (opsional)',
-                        ),
-                        items: [
-                          const DropdownMenuItem<int?>(
-                            value: null,
-                            child: Text('Saldo Bebas'),
+                      items: [
+                        for (final wb in wallets)
+                          DropdownMenuItem(
+                            value: wb.wallet.id,
+                            child: Text(wb.wallet.name),
                           ),
-                          for (final p in walletPockets)
-                            DropdownMenuItem<int?>(
-                              value: p.pocket.id,
-                              child: Text(p.pocket.name),
-                            ),
-                        ],
-                        onChanged: (v) => setState(() => _pocketId = v),
+                      ],
+                      onChanged: (v) => setState(() {
+                        _walletId = v;
+                        _pocketId = null;
+                      }),
+                    ),
+                  if (walletPockets.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int?>(
+                      initialValue: _pocketId,
+                      decoration: const InputDecoration(
+                        labelText: 'Pos Budget Saku (opsional)',
                       ),
-                    ],
-                    if (categories.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      DropdownButtonFormField<int?>(
-                        initialValue: _categoryId,
-                        decoration: const InputDecoration(
-                          labelText: 'Kategori Pengeluaran',
+                      items: [
+                        const DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text('Saldo Bebas'),
                         ),
-                        items: [
-                          for (final c in categories)
-                            DropdownMenuItem<int?>(
-                              value: c.id,
-                              child: Text(c.name),
-                            ),
-                        ],
-                        onChanged: (v) => setState(() => _categoryId = v),
-                      ),
-                    ],
-                    if (_saveMode == _SplitSaveMode.debtAndTransaction &&
-                        _payer.isSelf) ...[
-                      const SizedBox(height: 6),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Catat porsi Saya ke pengeluaran'),
-                        subtitle: const Text(
-                          'Matikan jika hanya ingin mencatat piutang teman saja',
-                        ),
-                        value: _recordSelfExpense,
-                        onChanged: (v) =>
-                            setState(() => _recordSelfExpense = v),
-                      ),
-                    ],
-                    if (_saveMode == _SplitSaveMode.regularTransaction &&
-                        _items.length > 1) ...[
-                      const SizedBox(height: 6),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Pecah per item di riwayat'),
-                        value: _splitRegularPerItem,
-                        onChanged: (v) =>
-                            setState(() => _splitRegularPerItem = v),
-                      ),
-                    ],
+                        for (final p in walletPockets)
+                          DropdownMenuItem<int?>(
+                            value: p.pocket.id,
+                            child: Text(p.pocket.name),
+                          ),
+                      ],
+                      onChanged: (v) => setState(() => _pocketId = v),
+                    ),
                   ],
-                ),
+                  if (categories.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int?>(
+                      initialValue: _categoryId,
+                      decoration: const InputDecoration(
+                        labelText: 'Kategori Pengeluaran',
+                      ),
+                      items: [
+                        for (final c in categories)
+                          DropdownMenuItem<int?>(
+                            value: c.id,
+                            child: Text(c.name),
+                          ),
+                      ],
+                      onChanged: (v) => setState(() => _categoryId = v),
+                    ),
+                  ],
+                  if (_saveMode == _SplitSaveMode.debtAndTransaction &&
+                      _payer.isSelf) ...[
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Catat porsi Saya ke pengeluaran'),
+                      subtitle: const Text(
+                        'Matikan jika hanya ingin mencatat piutang teman saja',
+                      ),
+                      value: _recordSelfExpense,
+                      onChanged: (v) => setState(() => _recordSelfExpense = v),
+                    ),
+                  ],
+                  if (_saveMode == _SplitSaveMode.regularTransaction &&
+                      _items.length > 1) ...[
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Pecah per item di riwayat'),
+                      value: _splitRegularPerItem,
+                      onChanged: (v) =>
+                          setState(() => _splitRegularPerItem = v),
+                    ),
+                  ],
+                ],
               ),
             ),
           ],
@@ -1186,16 +1173,16 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
       ),
       bottomNavigationBar: SafeArea(
         child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
           decoration: BoxDecoration(
-            color: cs.surface,
-            border: Border(top: BorderSide(color: cs.outlineVariant)),
+            color: AppColors.surface(context),
+            border: Border(top: BorderSide(color: AppColors.border(context))),
           ),
           child: Row(
             children: [
               OutlinedButton.icon(
                 onPressed: _shareSummary,
-                icon: const Icon(Icons.share_rounded, size: 18),
+                icon: const Icon(Icons.share_outlined, size: 18),
                 label: const Text('Bagikan'),
               ),
               const SizedBox(width: 10),
@@ -1213,7 +1200,7 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
                       : Icon(
                           _saveMode == _SplitSaveMode.checkOnly
                               ? Icons.check_circle_outline_rounded
-                              : Icons.save_rounded,
+                              : Icons.save_outlined,
                         ),
                   label: Text(switch (_saveMode) {
                     _SplitSaveMode.debtAndTransaction =>
@@ -1243,23 +1230,26 @@ class _ExtraRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final muted = AppColors.textMuted(context);
     final formatted = amount < 0
         ? '-${CurrencyFormatter.format(amount.abs())}'
         : CurrencyFormatter.format(amount);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
+      padding: const EdgeInsets.only(bottom: 3),
       child: Row(
         children: [
           Expanded(
             child: Text(
               '  + $label',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              style: tt.bodySmall?.copyWith(color: muted),
             ),
           ),
           Text(
             formatted,
-            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            style: tt.bodySmall?.copyWith(
+              color: muted,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
         ],
       ),
@@ -1284,22 +1274,23 @@ class _SaveModeOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final accent = AppColors.accent(context);
+    final muted = AppColors.textMuted(context);
     return ListTile(
       leading: Icon(
         selected
             ? Icons.radio_button_checked_rounded
             : Icons.radio_button_off_rounded,
-        color: selected ? cs.primary : cs.onSurfaceVariant,
+        color: selected ? accent : muted,
       ),
       title: Text(
         title,
         style: TextStyle(
-          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
         ),
       ),
       subtitle: Text(subtitle),
-      trailing: Icon(icon, size: 20, color: cs.onSurfaceVariant),
+      trailing: Icon(icon, size: 20, color: selected ? accent : muted),
       onTap: onTap,
     );
   }

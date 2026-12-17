@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/constants/app_colors.dart';
-import 'package:sakuin/core/constants/app_icons.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/services/settings_service.dart';
 import 'package:sakuin/core/utils/amount_parser.dart';
@@ -10,6 +9,8 @@ import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/income_allocation_calculator.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
+import 'package:sakuin/core/widgets/category_icon.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
 
 /// Hasil perhitungan rencana tambal pos minus sebelum sisa pemasukan dibagi %.
@@ -367,8 +368,11 @@ class _IncomePercentageAllocationSheetState
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final muted = AppColors.textMuted(context);
+    final accent = AppColors.accent(context);
+    final border = AppColors.border(context);
+
     final livePockets = ref.watch(allActivePocketsProvider).valueOrNull;
     final activePockets = _resolvePockets(livePockets);
     final deficitPlan = computeDeficitTopUpPlan(
@@ -391,109 +395,130 @@ class _IncomePercentageAllocationSheetState
           : Column(
               children: [
                 // Header
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-                  child: Row(
+                NeobankSheetHeader(
+                  title: 'Bagi Pemasukan (%)',
+                  subtitle:
+                      '${widget.walletName} · ${CurrencyFormatter.format(widget.incomeAmount)}',
+                  padding: const EdgeInsets.fromLTRB(20, 14, 16, 12),
+                  showDivider: true,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton(
-                        tooltip: 'Lewati',
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: () => Navigator.of(context).pop(false),
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Bagi Pemasukan (%)', style: tt.titleLarge),
-                            Text(
-                              '${widget.walletName} • ${CurrencyFormatter.format(widget.incomeAmount)}',
-                              style: tt.bodySmall?.copyWith(
-                                color: cs.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
                       TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
                         onPressed: _splitEqually,
                         child: const Text('Bagi rata'),
                       ),
-                      TextButton(onPressed: _resetAll, child: const Text('0%')),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: _resetAll,
+                        child: const Text('0%'),
+                      ),
+                      const SizedBox(width: 4),
+                      Material(
+                        color: AppColors.surfaceSubtle(context),
+                        shape: const CircleBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => Navigator.of(context).pop(false),
+                          child: SizedBox(
+                            width: 34,
+                            height: 34,
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: muted,
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
 
                 // Bar Proporsi Visual Live (Pos Budget + Belum Dialokasikan)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                'Dialokasikan: ${calc.allocatedPercent}%',
-                                style: tt.labelLarge?.copyWith(
-                                  color: cs.primary,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              Text(
-                                'Belum Dialokasikan: ${calc.unallocatedPercent}%',
-                                style: tt.labelMedium?.copyWith(
-                                  color: cs.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (deficitPlan.tambalTotal > 0) ...[
-                            const SizedBox(height: 4),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  child: NeobankCard(
+                    color: AppColors.surfaceSubtle(context),
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
                             Text(
-                              'Tambal minus: ${CurrencyFormatter.format(deficitPlan.tambalTotal)} • Dibagi %: ${CurrencyFormatter.format(deficitPlan.distributableAmount)}',
-                              style: tt.labelSmall?.copyWith(
-                                color: AppColors.warning(context),
+                              'Dialokasikan ${calc.allocatedPercent}%',
+                              style: tt.labelLarge?.copyWith(
+                                color: accent,
                                 fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 8),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: SizedBox(
-                              height: 12,
-                              child: Row(
-                                children: [
-                                  for (final p in activePockets)
-                                    if ((calc.percentByPocketId[p.pocket.id] ??
-                                            0) >
-                                        0)
-                                      Expanded(
-                                        flex:
-                                            calc.percentByPocketId[p
-                                                .pocket
-                                                .id] ??
-                                            0,
-                                        child: Container(
-                                          color: Color(p.pocket.color),
-                                        ),
-                                      ),
-                                  if (calc.unallocatedPercent > 0)
-                                    Expanded(
-                                      flex: calc.unallocatedPercent,
-                                      child: Container(
-                                        color: cs.surfaceContainerHighest,
-                                      ),
-                                    ),
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
                                 ],
                               ),
                             ),
+                            Text(
+                              'Saldo Bebas ${calc.unallocatedPercent}%',
+                              style: tt.labelMedium?.copyWith(
+                                color: muted,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (deficitPlan.tambalTotal > 0) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            'Tambal minus ${CurrencyFormatter.format(deficitPlan.tambalTotal)} · Dibagi % ${CurrencyFormatter.format(deficitPlan.distributableAmount)}',
+                            style: tt.labelSmall?.copyWith(
+                              color: AppColors.warning(context),
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                           ),
                         ],
-                      ),
+                        const SizedBox(height: 10),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: SizedBox(
+                            height: 6,
+                            child: Row(
+                              children: [
+                                for (final p in activePockets)
+                                  if ((calc.percentByPocketId[p.pocket.id] ??
+                                          0) >
+                                      0)
+                                    Expanded(
+                                      flex:
+                                          calc.percentByPocketId[p.pocket.id] ??
+                                          0,
+                                      child: Container(
+                                        color: Color(p.pocket.color),
+                                      ),
+                                    ),
+                                if (calc.unallocatedPercent > 0)
+                                  Expanded(
+                                    flex: calc.unallocatedPercent,
+                                    child: Container(
+                                      color: AppColors.surface(context),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -509,7 +534,7 @@ class _IncomePercentageAllocationSheetState
                           negativePockets: negativePockets,
                           plan: deficitPlan,
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                       ],
                       if (canSweep) ...[
                         _buildSweepBannerCard(
@@ -517,7 +542,7 @@ class _IncomePercentageAllocationSheetState
                           activePockets: activePockets,
                           sweepableSources: sweepableSources,
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                       ],
                       for (final p in activePockets) ...[
                         _buildPocketRowCard(
@@ -527,88 +552,94 @@ class _IncomePercentageAllocationSheetState
                           tambalAmt:
                               deficitPlan.tambalByPocketId[p.pocket.id] ?? 0,
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                       ],
 
                       // Kategori Khusus: Belum Dialokasikan (Unallocated / Saldo Bebas)
-                      Card(
-                        color: cs.surfaceContainerLow,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18),
-                          side: BorderSide(color: cs.outlineVariant),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
+                      NeobankCard(
+                        color: AppColors.surfaceSubtle(context),
+                        padding: const EdgeInsets.all(16),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: AppColors.surface(context),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Icon(
+                                Icons.inbox_outlined,
+                                size: 20,
+                                color: muted,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  CircleAvatar(
-                                    radius: 18,
-                                    backgroundColor: cs.surfaceContainerHighest,
-                                    child: Icon(
-                                      Icons.inbox_outlined,
-                                      size: 20,
-                                      color: cs.onSurfaceVariant,
-                                    ),
+                                  Text(
+                                    'Belum Dialokasikan (Saldo Bebas)',
+                                    style: tt.titleSmall,
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Belum Dialokasikan (Saldo Bebas)',
-                                          style: tt.titleSmall?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        Text(
-                                          'Otomatis menampung sisa persentase yang belum ditentukan posnya',
-                                          style: tt.bodySmall?.copyWith(
-                                            color: cs.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
-                                      Text(
-                                        '${calc.unallocatedPercent}%',
-                                        style: tt.titleMedium?.copyWith(
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                      Text(
-                                        '+${CurrencyFormatter.format(calc.unallocatedAmount)}',
-                                        style: tt.labelMedium?.copyWith(
-                                          color: cs.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ],
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Menampung sisa persentase yang belum ditentukan posnya',
+                                    style: tt.bodySmall?.copyWith(color: muted),
                                   ),
                                 ],
                               ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(width: 8),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  '${calc.unallocatedPercent}%',
+                                  style: tt.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  '+${CurrencyFormatter.format(calc.unallocatedAmount)}',
+                                  style: tt.labelMedium?.copyWith(
+                                    color: muted,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          'Ingat persentase ini untuk ${widget.walletName}',
+                      const SizedBox(height: 12),
+                      NeobankCard(
+                        color: AppColors.surfaceSubtle(context),
+                        radius: 14,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 4,
                         ),
-                        subtitle: const Text(
-                          'Otomatis terisi saat ada pemasukan berikutnya di saku ini',
+                        child: SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            'Ingat persentase ini untuk ${widget.walletName}',
+                            style: tt.titleSmall,
+                          ),
+                          subtitle: Text(
+                            'Otomatis terisi saat ada pemasukan berikutnya',
+                            style: tt.bodySmall?.copyWith(color: muted),
+                          ),
+                          value: _rememberTemplate,
+                          onChanged: (v) =>
+                              setState(() => _rememberTemplate = v),
                         ),
-                        value: _rememberTemplate,
-                        onChanged: (v) => setState(() => _rememberTemplate = v),
                       ),
                     ],
                   ),
@@ -618,14 +649,10 @@ class _IncomePercentageAllocationSheetState
                 SafeArea(
                   top: false,
                   child: Container(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                     decoration: BoxDecoration(
-                      color: Theme.of(context).scaffoldBackgroundColor,
-                      border: Border(
-                        top: BorderSide(
-                          color: cs.outlineVariant.withValues(alpha: 0.4),
-                        ),
-                      ),
+                      color: AppColors.surface(context),
+                      border: Border(top: BorderSide(color: border)),
                     ),
                     child: Row(
                       children: [
@@ -665,141 +692,132 @@ class _IncomePercentageAllocationSheetState
     required List<PocketWithBalance> negativePockets,
     required DeficitTopUpPlan plan,
   }) {
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final muted = AppColors.textMuted(context);
+    final border = AppColors.border(context);
     final expenseColor = AppColors.expense(context);
-    final bgColor = _autoTambal
-        ? AppColors.warningContainer(context).withValues(alpha: 0.55)
-        : cs.surfaceContainerLow;
-    final borderColor = _autoTambal
-        ? AppColors.warning(context).withValues(alpha: 0.45)
-        : cs.outlineVariant;
+    final warningColor = AppColors.warning(context);
 
-    return Card(
-      color: bgColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: borderColor),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 17,
-                  backgroundColor:
-                      (_autoTambal
-                              ? AppColors.warning(context)
-                              : cs.onSurfaceVariant)
-                          .withValues(alpha: 0.16),
-                  child: Icon(
-                    Icons.healing_rounded,
-                    size: 19,
-                    color: _autoTambal
-                        ? AppColors.warning(context)
-                        : cs.onSurfaceVariant,
+    return NeobankCard(
+      color: _autoTambal
+          ? AppColors.warningContainer(context)
+          : AppColors.surfaceSubtle(context),
+      borderColor: _autoTambal ? warningColor.withValues(alpha: 0.36) : border,
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: (_autoTambal ? warningColor : muted).withValues(
+                    alpha: 0.16,
                   ),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Tambal pos minus dulu (${CurrencyFormatter.format(plan.totalDeficit)})',
-                        style: tt.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        _autoTambal
-                            ? (plan.distributableAmount > 0
-                                  ? 'Sisa ${CurrencyFormatter.format(plan.distributableAmount)} lalu dibagi sesuai %'
-                                  : 'Seluruh pemasukan dipakai menutup pos minus')
-                            : 'Nonaktif — pemasukan langsung dibagi sesuai %',
-                        style: tt.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
+                child: Icon(
+                  Icons.healing_rounded,
+                  size: 18,
+                  color: _autoTambal ? warningColor : muted,
                 ),
-                Switch(
-                  value: _autoTambal,
-                  onChanged: (v) {
-                    AppHaptics.selection(
-                      ref.read(settingsProvider).hapticsEnabled,
-                    );
-                    setState(() => _autoTambal = v);
-                  },
-                ),
-              ],
-            ),
-            if (_autoTambal) ...[
-              const SizedBox(height: 8),
-              Divider(
-                height: 1,
-                color: cs.outlineVariant.withValues(alpha: 0.5),
               ),
-              const SizedBox(height: 8),
-              for (final p in negativePockets) ...[
-                Builder(
-                  builder: (_) {
-                    final give = plan.tambalByPocketId[p.pocket.id] ?? 0;
-                    final after = p.balance + give;
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: Color(p.pocket.color),
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              '${p.pocket.name} (${CurrencyFormatter.format(p.balance)})',
-                              style: tt.bodySmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            give > 0
-                                ? '+${CurrencyFormatter.format(give)} → ${CurrencyFormatter.format(after)}'
-                                : 'Belum tertambal',
-                            style: tt.labelSmall?.copyWith(
-                              color: give > 0 && after == 0
-                                  ? AppColors.income(context)
-                                  : expenseColor,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Tambal pos minus dulu (${CurrencyFormatter.format(plan.totalDeficit)})',
+                      style: tt.titleSmall,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _autoTambal
+                          ? (plan.distributableAmount > 0
+                                ? 'Sisa ${CurrencyFormatter.format(plan.distributableAmount)} lalu dibagi sesuai %'
+                                : 'Seluruh pemasukan dipakai menutup pos minus')
+                          : 'Nonaktif — pemasukan langsung dibagi sesuai %',
+                      style: tt.bodySmall?.copyWith(color: muted),
+                    ),
+                  ],
                 ),
-              ],
-              if (plan.isCapped) ...[
-                const SizedBox(height: 6),
-                Text(
-                  'Pemasukan belum cukup menutup seluruh minus; ditambal sebagian dulu sesuai urutan pos.',
-                  style: tt.labelSmall?.copyWith(color: expenseColor),
-                ),
-              ],
+              ),
+              Switch(
+                value: _autoTambal,
+                onChanged: (v) {
+                  AppHaptics.selection(
+                    ref.read(settingsProvider).hapticsEnabled,
+                  );
+                  setState(() => _autoTambal = v);
+                },
+              ),
+            ],
+          ),
+          if (_autoTambal) ...[
+            const SizedBox(height: 10),
+            Divider(height: 1, thickness: 1, color: border),
+            const SizedBox(height: 10),
+            for (final p in negativePockets) ...[
+              Builder(
+                builder: (_) {
+                  final give = plan.tambalByPocketId[p.pocket.id] ?? 0;
+                  final after = p.balance + give;
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: Color(p.pocket.color),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${p.pocket.name} (${CurrencyFormatter.format(p.balance)})',
+                            style: tt.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w500,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          give > 0
+                              ? '+${CurrencyFormatter.format(give)} → ${CurrencyFormatter.format(after)}'
+                              : 'Belum tertambal',
+                          style: tt.labelSmall?.copyWith(
+                            color: give > 0 && after == 0
+                                ? AppColors.income(context)
+                                : expenseColor,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
+            if (plan.isCapped) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Pemasukan belum cukup menutup seluruh minus; ditambal sebagian dulu sesuai urutan pos.',
+                style: tt.labelSmall?.copyWith(color: expenseColor),
+              ),
             ],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -809,8 +827,8 @@ class _IncomePercentageAllocationSheetState
     required List<PocketWithBalance> activePockets,
     required List<PocketWithBalance> sweepableSources,
   }) {
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final muted = AppColors.textMuted(context);
     final incomeColor = AppColors.income(context);
     final totalLeftover = sweepableSources.fold<int>(
       0,
@@ -824,62 +842,55 @@ class _IncomePercentageAllocationSheetState
         ? ' +${sweepableSources.length - 2} pos'
         : '';
 
-    return Card(
-      color: AppColors.incomeContainer(context).withValues(alpha: 0.45),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: incomeColor.withValues(alpha: 0.35)),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: _saving ? null : () => _openSweepDialog(activePockets),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 17,
-                backgroundColor: incomeColor.withValues(alpha: 0.16),
-                child: Icon(
-                  Icons.cleaning_services_rounded,
-                  size: 18,
-                  color: incomeColor,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Sapu Sisa Bulan Lalu ke Tabungan',
-                      style: tt.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    Text(
-                      'Sisa ${CurrencyFormatter.format(totalLeftover)} di $previewNames$moreSuffix',
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton.tonal(
-                onPressed: _saving
-                    ? null
-                    : () => _openSweepDialog(activePockets),
-                style: FilledButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                ),
-                child: const Text('Sapu'),
-              ),
-            ],
+    return NeobankCard(
+      color: AppColors.incomeContainer(context),
+      borderColor: incomeColor.withValues(alpha: 0.30),
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+      onTap: _saving ? null : () => _openSweepDialog(activePockets),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: incomeColor.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              Icons.cleaning_services_rounded,
+              size: 18,
+              color: incomeColor,
+            ),
           ),
-        ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Sapu Sisa Bulan Lalu ke Tabungan', style: tt.titleSmall),
+                const SizedBox(height: 2),
+                Text(
+                  'Sisa ${CurrencyFormatter.format(totalLeftover)} di $previewNames$moreSuffix',
+                  style: tt.bodySmall?.copyWith(
+                    color: muted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.tonal(
+            onPressed: _saving ? null : () => _openSweepDialog(activePockets),
+            style: FilledButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+            ),
+            child: const Text('Sapu'),
+          ),
+        ],
       ),
     );
   }
@@ -898,173 +909,158 @@ class _IncomePercentageAllocationSheetState
     final nextBalance = pocketItem.balance + totalAdded;
     final color = Color(pocketItem.pocket.color);
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final muted = AppColors.textMuted(context);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 18,
-                  backgroundColor: color.withValues(alpha: 0.16),
-                  child: Icon(
-                    AppIcons.fromKey(pocketItem.pocket.icon),
-                    size: 20,
-                    color: color,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              pocketItem.pocket.name,
-                              style: tt.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
+    return NeobankCard(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CategoryIconBadge(
+                iconKey: pocketItem.pocket.icon,
+                colorValue: pocketItem.pocket.color,
+                size: 38,
+                iconSize: 18,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            pocketItem.pocket.name,
+                            style: tt.titleSmall,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          if (tambalAmt > 0) ...[
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.warningContainer(context),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                'Tambal +${CurrencyFormatter.formatCompact(tambalAmt)}',
-                                style: tt.labelSmall?.copyWith(
-                                  color: AppColors.warning(context),
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 10,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      Text(
-                        'Saldo: ${CurrencyFormatter.format(pocketItem.balance)} → ${CurrencyFormatter.format(nextBalance)}',
-                        style: tt.bodySmall?.copyWith(
-                          color: nextBalance < 0
-                              ? AppColors.expense(context)
-                              : cs.onSurfaceVariant,
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 72,
-                  child: TextField(
-                    controller: _pctCtrls[id],
-                    keyboardType: TextInputType.number,
-                    textAlign: TextAlign.center,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(3),
-                    ],
-                    decoration: const InputDecoration(
-                      suffixText: '%',
-                      isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 8,
+                        if (tambalAmt > 0) ...[
+                          const SizedBox(width: 6),
+                          NeobankStatusPill(
+                            label:
+                                'Tambal +${CurrencyFormatter.formatCompact(tambalAmt)}',
+                            color: AppColors.warning(context),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${CurrencyFormatter.format(pocketItem.balance)} → ${CurrencyFormatter.format(nextBalance)}',
+                      style: tt.bodySmall?.copyWith(
+                        color: nextBalance < 0
+                            ? AppColors.expense(context)
+                            : muted,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                    onChanged: (raw) {
-                      final parsed = int.tryParse(raw) ?? 0;
-                      _setPercent(
-                        id,
-                        parsed,
-                        updateController: parsed > maxAllowed,
-                      );
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 72,
+                child: TextField(
+                  controller: _pctCtrls[id],
+                  keyboardType: TextInputType.number,
+                  textAlign: TextAlign.center,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(3),
+                  ],
+                  decoration: const InputDecoration(
+                    suffixText: '%',
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
+                  ),
+                  onChanged: (raw) {
+                    final parsed = int.tryParse(raw) ?? 0;
+                    _setPercent(
+                      id,
+                      parsed,
+                      updateController: parsed > maxAllowed,
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    activeTrackColor: color,
+                    thumbColor: color,
+                    inactiveTrackColor: AppColors.surfaceSubtle(context),
+                    overlayColor: color.withValues(alpha: 0.16),
+                    trackHeight: 4,
+                  ),
+                  child: Slider(
+                    value: pct.toDouble(),
+                    min: 0,
+                    max: 100,
+                    divisions: 100,
+                    onChanged: (v) {
+                      _setPercent(id, v.round());
                     },
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Expanded(
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      activeTrackColor: color,
-                      thumbColor: color,
-                      overlayColor: color.withValues(alpha: 0.16),
-                    ),
-                    child: Slider(
-                      value: pct.toDouble(),
-                      min: 0,
-                      max: 100,
-                      divisions: 100,
-                      onChanged: (v) {
-                        _setPercent(id, v.round());
-                      },
-                    ),
+              ),
+              SizedBox(
+                width: 96,
+                child: Text(
+                  '+${CurrencyFormatter.formatCompact(amt)}',
+                  textAlign: TextAlign.end,
+                  style: tt.labelLarge?.copyWith(
+                    color: amt > 0 ? color : muted,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-                SizedBox(
-                  width: 96,
-                  child: Text(
-                    '+${CurrencyFormatter.formatCompact(amt)}',
-                    textAlign: TextAlign.end,
-                    style: tt.labelLarge?.copyWith(
-                      color: amt > 0 ? color : cs.onSurfaceVariant,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final preset in const [10, 20, 30, 50])
+                ActionChip(
+                  visualDensity: VisualDensity.compact,
+                  label: Text('$preset%', style: tt.labelSmall),
+                  onPressed: () {
+                    AppHaptics.selection(
+                      ref.read(settingsProvider).hapticsEnabled,
+                    );
+                    _setPercent(id, preset);
+                  },
                 ),
-              ],
-            ),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                for (final preset in const [10, 20, 30, 50])
-                  ActionChip(
-                    visualDensity: VisualDensity.compact,
-                    label: Text('$preset%', style: tt.labelSmall),
-                    onPressed: () {
-                      AppHaptics.selection(
-                        ref.read(settingsProvider).hapticsEnabled,
-                      );
-                      _setPercent(id, preset);
-                    },
+              if (calc.unallocatedPercent > 0)
+                ActionChip(
+                  visualDensity: VisualDensity.compact,
+                  label: Text(
+                    'Isi sisa (${pct + calc.unallocatedPercent}%)',
+                    style: tt.labelSmall,
                   ),
-                if (calc.unallocatedPercent > 0)
-                  ActionChip(
-                    visualDensity: VisualDensity.compact,
-                    label: Text(
-                      'Isi sisa (${pct + calc.unallocatedPercent}%)',
-                      style: tt.labelSmall,
-                    ),
-                    onPressed: () {
-                      AppHaptics.selection(
-                        ref.read(settingsProvider).hapticsEnabled,
-                      );
-                      _setPercent(id, pct + calc.unallocatedPercent);
-                    },
-                  ),
-              ],
-            ),
-          ],
-        ),
+                  onPressed: () {
+                    AppHaptics.selection(
+                      ref.read(settingsProvider).hapticsEnabled,
+                    );
+                    _setPercent(id, pct + calc.unallocatedPercent);
+                  },
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -1180,8 +1176,8 @@ class _SweepLeftoverDialogState extends ConsumerState<_SweepLeftoverDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final muted = AppColors.textMuted(context);
     final source = _sourcePocket;
     final target = _targetPocket;
     final targetChoices = widget.pockets
@@ -1200,7 +1196,7 @@ class _SweepLeftoverDialogState extends ConsumerState<_SweepLeftoverDialog> {
         children: [
           Icon(
             Icons.cleaning_services_rounded,
-            size: 22,
+            size: 20,
             color: AppColors.income(context),
           ),
           const SizedBox(width: 8),
@@ -1214,10 +1210,13 @@ class _SweepLeftoverDialogState extends ConsumerState<_SweepLeftoverDialog> {
           children: [
             Text(
               'Pindahkan sisa budget bulan lalu sebelum membagi pemasukan baru.',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              style: tt.bodySmall?.copyWith(color: muted),
             ),
             const SizedBox(height: 14),
-            Text('Dari Pos (Sumber)', style: tt.labelMedium),
+            Text(
+              'Dari Pos (Sumber)',
+              style: tt.labelMedium?.copyWith(color: muted),
+            ),
             const SizedBox(height: 6),
             DropdownButtonFormField<int>(
               key: ValueKey('sweep_src_$_sourceId'),
@@ -1248,7 +1247,8 @@ class _SweepLeftoverDialogState extends ConsumerState<_SweepLeftoverDialog> {
                         Text(
                           CurrencyFormatter.format(p.balance),
                           style: tt.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
+                            color: muted,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ],
@@ -1258,7 +1258,10 @@ class _SweepLeftoverDialogState extends ConsumerState<_SweepLeftoverDialog> {
               onChanged: _submitting ? null : _onSourceChanged,
             ),
             const SizedBox(height: 12),
-            Text('Ke Pos (Tujuan)', style: tt.labelMedium),
+            Text(
+              'Ke Pos (Tujuan)',
+              style: tt.labelMedium?.copyWith(color: muted),
+            ),
             const SizedBox(height: 6),
             DropdownButtonFormField<int>(
               key: ValueKey('sweep_dst_${_sourceId}_$_targetId'),
@@ -1289,7 +1292,8 @@ class _SweepLeftoverDialogState extends ConsumerState<_SweepLeftoverDialog> {
                         Text(
                           CurrencyFormatter.format(p.balance),
                           style: tt.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
+                            color: muted,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ],
@@ -1303,7 +1307,10 @@ class _SweepLeftoverDialogState extends ConsumerState<_SweepLeftoverDialog> {
                     },
             ),
             const SizedBox(height: 12),
-            Text('Nominal yang Disapu', style: tt.labelMedium),
+            Text(
+              'Nominal yang Disapu',
+              style: tt.labelMedium?.copyWith(color: muted),
+            ),
             const SizedBox(height: 6),
             TextField(
               controller: _amountCtrl,
@@ -1369,24 +1376,28 @@ class _SweepLeftoverDialogState extends ConsumerState<_SweepLeftoverDialog> {
               const SizedBox(height: 12),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
+                  color: AppColors.surfaceSubtle(context),
                   borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border(context)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       '${source.pocket.name}: ${CurrencyFormatter.format(source.balance)} → ${CurrencyFormatter.format(source.balance - parsedAmount)}',
-                      style: tt.bodySmall,
+                      style: tt.bodySmall?.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 4),
                     Text(
                       '${target.pocket.name}: ${CurrencyFormatter.format(target.balance)} → ${CurrencyFormatter.format(target.balance + parsedAmount)}',
                       style: tt.bodySmall?.copyWith(
                         color: AppColors.income(context),
                         fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],

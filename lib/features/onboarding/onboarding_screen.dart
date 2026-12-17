@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sakuin/core/constants/app_colors.dart';
 import 'package:sakuin/core/constants/app_icons.dart';
 import 'package:sakuin/core/constants/default_categories.dart';
 import 'package:sakuin/core/services/settings_service.dart';
@@ -7,6 +8,7 @@ import 'package:sakuin/core/utils/amount_parser.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/category_icon.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
 
 /// Onboarding pertama: "Buat dompet pertamamu" dengan chip pintasan nama umum
@@ -86,27 +88,33 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final wallets =
         ref.watch(walletsWithBalancesProvider).valueOrNull ?? const [];
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final accent = AppColors.accent(context);
+    final muted = AppColors.textMuted(context);
 
     return Scaffold(
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
           children: [
-            const SizedBox(height: 12),
             Row(
               children: [
                 Container(
                   width: 52,
                   height: 52,
                   decoration: BoxDecoration(
-                    color: cs.primaryContainer,
+                    color: AppColors.accentSoft(context),
                     borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: accent.withValues(
+                        alpha: AppColors.isDark(context) ? 0.25 : 0.16,
+                      ),
+                    ),
                   ),
+                  alignment: Alignment.center,
                   child: Icon(
-                    Icons.account_balance_wallet_rounded,
-                    color: cs.primary,
-                    size: 28,
+                    Icons.account_balance_wallet_outlined,
+                    color: accent,
+                    size: 26,
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -115,73 +123,83 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('Selamat datang di Sakuin', style: tt.titleLarge),
+                      const SizedBox(height: 2),
                       Text(
-                        'Offline, cepat, dan 100% privat di HP-mu',
-                        style: tt.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
+                        'Offline, cepat, dan 100% privat di perangkatmu',
+                        style: tt.bodySmall?.copyWith(color: muted),
                       ),
                     ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 28),
             Text('Buat dompet pertamamu', style: tt.headlineMedium),
             const SizedBox(height: 6),
             Text(
-              'Ketuk pintasan di bawah atau tulis nama dompetmu sendiri.',
-              style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+              'Ketuk pintasan cepat di bawah atau tulis nama dompetmu sendiri.',
+              style: tt.bodyMedium?.copyWith(color: muted),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
 
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
                 for (final preset in DefaultSeeds.walletPresets)
-                  ActionChip(
+                  ChoiceChip(
+                    selected:
+                        _nameCtrl.text.trim().toLowerCase() ==
+                        preset.name.toLowerCase(),
                     avatar: Icon(
                       AppIcons.fromKey(preset.icon),
-                      size: 18,
+                      size: 17,
                       color: Color(preset.color),
                     ),
                     label: Text(preset.name),
-                    onPressed: () => _selectPreset(preset),
+                    onSelected: (_) => _selectPreset(preset),
                   ),
               ],
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
 
-            TextField(
-              controller: _nameCtrl,
-              textCapitalization: TextCapitalization.words,
-              decoration: InputDecoration(
-                labelText: 'Nama dompet',
-                hintText: 'Contoh: Tunai, BCA, GoPay',
-                prefixIcon: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: CategoryIconBadge(
-                    iconKey: _icon,
-                    colorValue: _color,
-                    size: 32,
-                    iconSize: 18,
+            NeobankCard(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  TextField(
+                    controller: _nameCtrl,
+                    textCapitalization: TextCapitalization.words,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      labelText: 'Nama dompet',
+                      hintText: 'Contoh: Tunai, BCA, GoPay',
+                      prefixIcon: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: CategoryIconBadge(
+                          iconKey: _icon,
+                          colorValue: _color,
+                          size: 32,
+                          iconSize: 18,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _balanceCtrl,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [ThousandsSeparatorInputFormatter()],
+                    decoration: const InputDecoration(
+                      labelText: 'Saldo awal (opsional)',
+                      prefixText: 'Rp ',
+                      hintText: '0',
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _balanceCtrl,
-              keyboardType: TextInputType.number,
-              inputFormatters: [ThousandsSeparatorInputFormatter()],
-              decoration: const InputDecoration(
-                labelText: 'Saldo awal (opsional)',
-                prefixText: 'Rp ',
-                hintText: '0',
-              ),
-            ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
 
             Row(
               children: [
@@ -193,7 +211,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     child: const Text('Tambah Lagi'),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 Expanded(
                   flex: 2,
                   child: FilledButton(
@@ -221,26 +239,28 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             ),
 
             if (wallets.isNotEmpty) ...[
-              const SizedBox(height: 24),
-              Text(
-                'Dompet ditambahkan (${wallets.length})',
-                style: tt.titleMedium,
+              NeobankSectionHeader(
+                title: 'Dompet ditambahkan',
+                trailing: NeobankStatusPill(label: '${wallets.length} dompet'),
               ),
-              const SizedBox(height: 8),
-              for (final wb in wallets)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Card(
-                    child: ListTile(
+              NeobankGroupedCard(
+                dividerIndent: 68,
+                children: [
+                  for (final wb in wallets)
+                    ListTile(
                       leading: CategoryIconBadge(
                         iconKey: wb.wallet.icon,
                         colorValue: wb.wallet.color,
                       ),
                       title: Text(wb.wallet.name),
                       subtitle: Text(walletTypeLabel(wb.wallet.type)),
+                      trailing: const NeobankStatusPill(
+                        label: 'Siap',
+                        icon: Icons.check_rounded,
+                      ),
                     ),
-                  ),
-                ),
+                ],
+              ),
             ],
           ],
         ),

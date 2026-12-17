@@ -6,6 +6,7 @@ import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/widgets/category_icon.dart';
 import 'package:sakuin/core/widgets/empty_state.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/budget/budget_form_sheet.dart';
 import 'package:sakuin/features/budget/budget_providers.dart';
 
@@ -19,14 +20,14 @@ class BudgetScreen extends ConsumerWidget {
       settingsProvider.select((s) => s.periodStartDay),
     );
     final period = AppDateUtils.periodForDate(DateTime.now(), startDay);
+    final remainingDays = period.remainingDaysFrom(DateTime.now());
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Anggaran')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => showBudgetFormSheet(context),
-        icon: const Icon(Icons.add_rounded),
+        icon: const Icon(Icons.add_rounded, size: 20),
         label: const Text('Tambah Anggaran'),
       ),
       body: budgetsAsync.when(
@@ -37,22 +38,46 @@ class BudgetScreen extends ConsumerWidget {
             return EmptyState(
               icon: Icons.pie_chart_outline_rounded,
               title: 'Belum ada anggaran',
-              subtitle: 'Tetapkan batas pengeluaran bulanan total atau per kategori agar keuangan tetap terkontrol.',
+              subtitle: 'Tetapkan batas pengeluaran bulanan total atau per kategori agar pengeluaran tetap terkendali.',
               actionLabel: 'Buat Anggaran',
               onAction: () => showBudgetFormSheet(context),
             );
           }
 
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 96),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
             children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Text(
-                  'Periode aktif: ${period.label} (sisa ${period.remainingDaysFrom(DateTime.now())} hari)',
-                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              NeobankCard(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Periode aktif',
+                            style: tt.labelSmall?.copyWith(
+                              color: AppColors.textMuted(context),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(period.label, style: tt.titleSmall),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    NeobankStatusPill(
+                      label: 'Sisa $remainingDays hari',
+                      color: AppColors.accent(context),
+                    ),
+                  ],
                 ),
               ),
+              const SizedBox(height: 16),
               for (final item in items)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -88,106 +113,103 @@ class BudgetProgressCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final muted = AppColors.textMuted(context);
 
     final barColor = item.isExceeded
         ? AppColors.expense(context)
         : (item.isWarning
               ? AppColors.warning(context)
-              : AppColors.income(context));
+              : AppColors.accent(context));
 
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onEdit,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return NeobankCard(
+      padding: const EdgeInsets.all(16),
+      onTap: onEdit,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  CategoryIconBadge(
-                    iconKey: item.icon,
-                    colorValue: item.color,
-                    size: 40,
-                    iconSize: 20,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(item.label, style: tt.titleMedium),
-                        Text(
-                          '${CurrencyFormatter.format(item.spent)} / ${CurrencyFormatter.format(item.budget.amount)}',
-                          style: tt.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: barColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      '${item.percent}%',
-                      style: tt.labelLarge?.copyWith(color: barColor),
-                    ),
-                  ),
-                  if (onDelete != null)
-                    IconButton(
-                      tooltip: 'Hapus anggaran',
-                      icon: const Icon(Icons.delete_outline_rounded, size: 20),
-                      onPressed: onDelete,
-                    ),
-                ],
+              CategoryIconBadge(
+                iconKey: item.icon,
+                colorValue: item.color,
+                size: 40,
+                iconSize: 20,
               ),
-              const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: LinearProgressIndicator(
-                  value: item.ratio.clamp(0.0, 1.0),
-                  minHeight: 10,
-                  color: barColor,
-                  backgroundColor: cs.surfaceContainerHighest,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    item.remaining >= 0
-                        ? 'Sisa ${CurrencyFormatter.format(item.remaining)}'
-                        : 'Melebihi ${CurrencyFormatter.format(item.remaining.abs())}',
-                    style: tt.bodySmall?.copyWith(
-                      color: item.remaining < 0
-                          ? AppColors.expense(context)
-                          : cs.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (item.remaining > 0)
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      'Aman ${CurrencyFormatter.format(item.safeDailySpend)}/hari',
+                      item.label,
+                      style: tt.titleSmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${CurrencyFormatter.format(item.spent)} / ${CurrencyFormatter.format(item.budget.amount)}',
                       style: tt.bodySmall?.copyWith(
-                        color: AppColors.income(context),
-                        fontWeight: FontWeight.w600,
+                        color: muted,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                ],
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
+              NeobankStatusPill(label: '${item.percent}%', color: barColor),
+              if (onDelete != null) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Hapus anggaran',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    size: 18,
+                    color: muted,
+                  ),
+                  onPressed: onDelete,
+                ),
+              ],
             ],
           ),
-        ),
+          const SizedBox(height: 14),
+          NeobankProgressBar(value: item.ratio, color: barColor, height: 6),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Text(
+                  item.remaining >= 0
+                      ? 'Sisa ${CurrencyFormatter.format(item.remaining)}'
+                      : 'Melebihi ${CurrencyFormatter.format(item.remaining.abs())}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.labelMedium?.copyWith(
+                    color: item.remaining < 0
+                        ? AppColors.expense(context)
+                        : muted,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              if (item.remaining > 0) ...[
+                const SizedBox(width: 12),
+                Text(
+                  'Aman ${CurrencyFormatter.format(item.safeDailySpend)}/hari',
+                  style: tt.labelMedium?.copyWith(
+                    color: AppColors.income(context),
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
       ),
     );
   }

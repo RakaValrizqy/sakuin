@@ -10,6 +10,7 @@ import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/attachment_picker_card.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/core/widgets/nominal_shortcut_bar.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
 import 'package:sakuin/features/template/template_picker_sheet.dart';
@@ -150,7 +151,6 @@ class _TrustFundFormSheetState extends ConsumerState<_TrustFundFormSheet> {
         ref.watch(walletsWithBalancesProvider).valueOrNull ?? const [];
     final people = ref.watch(peopleProvider).valueOrNull ?? const [];
     final haptics = ref.watch(settingsProvider.select((s) => s.hapticsEnabled));
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final isEdit = widget.existing != null;
 
@@ -161,7 +161,7 @@ class _TrustFundFormSheetState extends ConsumerState<_TrustFundFormSheet> {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         20,
-        4,
+        0,
         20,
         MediaQuery.of(context).viewInsets.bottom + 24,
       ),
@@ -170,14 +170,14 @@ class _TrustFundFormSheetState extends ConsumerState<_TrustFundFormSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              isEdit ? 'Edit Dana Titipan' : 'Dana Titipan Baru',
-              style: tt.titleLarge,
+            NeobankSheetHeader(
+              title: isEdit ? 'Edit Dana Titipan' : 'Dana Titipan Baru',
+              subtitle: 'Memperbarui saldo fisik dompetmu, tapi terpisah penuh dari saldo & laporan pribadimu.',
+              padding: const EdgeInsets.fromLTRB(0, 4, 0, 12),
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Uang titipan tetap memperbarui saldo fisik dompetmu, tapi terpisah penuh dari pemasukan, pengeluaran, & anggaran pribadimu.',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            const NeobankStatusPill(
+              label: 'Terpisah dari saldo pribadi',
+              icon: Icons.shield_outlined,
             ),
             const SizedBox(height: 16),
             TextField(
@@ -224,22 +224,18 @@ class _TrustFundFormSheetState extends ConsumerState<_TrustFundFormSheet> {
             ],
             if (!isEdit) ...[
               const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(16),
-                ),
+              NeobankCard(
+                padding: const EdgeInsets.all(16),
+                radius: 16,
+                color: AppColors.surfaceSubtle(context),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       'Dana titipan awal yang sudah masuk (opsional)',
-                      style: tt.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: tt.labelLarge,
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     TextField(
                       controller: _initialAmountCtrl,
                       keyboardType: TextInputType.number,
@@ -316,7 +312,7 @@ class _TrustFundFormSheetState extends ConsumerState<_TrustFundFormSheet> {
                 ),
               ),
             ],
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             Text('Ikon', style: tt.labelMedium),
             const SizedBox(height: 8),
             Wrap(
@@ -328,7 +324,9 @@ class _TrustFundFormSheetState extends ConsumerState<_TrustFundFormSheet> {
                     label: Icon(
                       AppIcons.fromKey(key),
                       size: 20,
-                      color: _icon == key ? Color(_color) : cs.onSurfaceVariant,
+                      color: _icon == key
+                          ? Color(_color)
+                          : AppColors.textMuted(context),
                     ),
                     selected: _icon == key,
                     showCheckmark: false,
@@ -339,7 +337,7 @@ class _TrustFundFormSheetState extends ConsumerState<_TrustFundFormSheet> {
                   ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             Text('Warna', style: tt.labelMedium),
             const SizedBox(height: 8),
             Wrap(
@@ -353,13 +351,16 @@ class _TrustFundFormSheetState extends ConsumerState<_TrustFundFormSheet> {
                       setState(() => _color = c);
                     },
                     child: Container(
-                      width: 30,
-                      height: 30,
+                      width: 32,
+                      height: 32,
                       decoration: BoxDecoration(
                         color: Color(c),
                         shape: BoxShape.circle,
                         border: _color == c
-                            ? Border.all(color: cs.onSurface, width: 2.5)
+                            ? Border.all(
+                                color: AppColors.textPrimary(context),
+                                width: 2.5,
+                              )
                             : null,
                       ),
                       child: _color == c
@@ -373,7 +374,7 @@ class _TrustFundFormSheetState extends ConsumerState<_TrustFundFormSheet> {
                   ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             TextField(
               controller: _noteCtrl,
               textCapitalization: TextCapitalization.sentences,
@@ -382,7 +383,7 @@ class _TrustFundFormSheetState extends ConsumerState<_TrustFundFormSheet> {
                 hintText: 'Mis. Untuk booking hotel, makan, & tiket kereta',
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
@@ -393,7 +394,7 @@ class _TrustFundFormSheetState extends ConsumerState<_TrustFundFormSheet> {
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.check_rounded),
+                    : const Icon(Icons.check_rounded, size: 18),
                 label: Text(isEdit ? 'Simpan Perubahan' : 'Buat Dana Titipan'),
               ),
             ),
@@ -405,7 +406,7 @@ class _TrustFundFormSheetState extends ConsumerState<_TrustFundFormSheet> {
 }
 
 /// Bottom sheet serbaguna untuk mencatat mutasi Dana Titipan (`deposit`, `spend`, atau `refund`).
-/// Bisa dipanggil dari Detail Titipan, Antrean Auto-Catat (QRIS/Notif), maupun Form Transaksi!
+/// Bisa dipanggil dari Detail Titipan, Antrean Auto-Catat (QRIS/Notif), maupun Form Transaksi.
 Future<bool?> showRecordToTrustFundSheet(
   BuildContext context, {
   int? initialFundId,
@@ -551,7 +552,7 @@ class _RecordToTrustFundSheetState
       filterType: 'expense',
       targetAmount: AmountParser.parse(_amountCtrl.text),
       merchantHint: _merchantCtrl.text.trim(),
-      title: 'Pakai Paket untuk Dana Titipan',
+      title: 'Pakai Paket Transaksi',
       subtitle: 'Catat seluruh item paket langsung ke amplop Dana Titipan ini.',
     );
     if (picked == null || !mounted) return;
@@ -634,7 +635,7 @@ class _RecordToTrustFundSheetState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Paket "${picked.template.name}" (${picked.items.length} item) dicatat ke Dana Titipan!',
+              'Paket "${picked.template.name}" (${picked.items.length} item) dicatat ke Dana Titipan',
             ),
           ),
         );
@@ -710,7 +711,6 @@ class _RecordToTrustFundSheetState
           (t) => t.template.type == 'expense',
         );
     final haptics = ref.watch(settingsProvider.select((s) => s.hapticsEnabled));
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
 
     if (_fundId == null && selectableFunds.isNotEmpty) {
@@ -738,13 +738,13 @@ class _RecordToTrustFundSheetState
         : (isRefund ? AppColors.transfer(context) : AppColors.expense(context));
 
     final sheetTitle = isDeposit
-        ? 'Tambah Dana Titipan'
-        : (isRefund ? 'Kembalikan Sisa Titipan' : 'Catat Pemakaian Titipan');
+        ? 'Tambah Dana'
+        : (isRefund ? 'Kembalikan Sisa' : 'Catat Pemakaian');
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
         20,
-        4,
+        0,
         20,
         MediaQuery.of(context).viewInsets.bottom + 24,
       ),
@@ -753,34 +753,35 @@ class _RecordToTrustFundSheetState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(sheetTitle, style: tt.titleLarge),
-            const SizedBox(height: 4),
-            Text(
-              isDeposit
+            NeobankSheetHeader(
+              title: sheetTitle,
+              subtitle: isDeposit
                   ? 'Saldo fisik dompet bertambah, tanpa masuk pemasukan pribadi.'
                   : (isRefund
-                        ? 'Saldo fisik dompet berkurang karena ditransfer balik ke pemilik, bukan pengeluaran pribadimu.'
-                        : 'Saldo fisik dompet berkurang, tanpa masuk pengeluaran pribadi atau memotong pos budgetmu.'),
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                        ? 'Saldo fisik dompet berkurang karena ditransfer balik ke pemilik, bukan pengeluaran pribadi.'
+                        : 'Saldo fisik dompet berkurang, tanpa masuk pengeluaran pribadi atau memotong pos budget.'),
+              padding: const EdgeInsets.fromLTRB(0, 4, 0, 14),
             ),
-            const SizedBox(height: 12),
             if (!widget.lockEntryType && !isRefund) ...[
-              SegmentedButton<String>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: 'spend', label: Text('Pemakaian')),
-                  ButtonSegment(value: 'deposit', label: Text('Dana Masuk')),
-                ],
-                selected: {_entryType},
-                onSelectionChanged: (s) {
-                  AppHaptics.selection(haptics);
-                  setState(() => _entryType = s.first);
-                },
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: 'spend', label: Text('Pemakaian')),
+                    ButtonSegment(value: 'deposit', label: Text('Dana Masuk')),
+                  ],
+                  selected: {_entryType},
+                  onSelectionChanged: (s) {
+                    AppHaptics.selection(haptics);
+                    setState(() => _entryType = s.first);
+                  },
+                ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
             ],
 
-            // Pilih amplop Dana Titipan (jika belum dikunci ke 1 fund tertentu atau jika user mau pindah)
+            // Pilih amplop Dana Titipan
             if (widget.initialFundId == null) ...[
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -794,8 +795,10 @@ class _RecordToTrustFundSheetState
                 ],
               ),
               if (selectableFunds.isEmpty)
-                Card(
-                  color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+                NeobankCard(
+                  padding: EdgeInsets.zero,
+                  radius: 16,
+                  color: AppColors.surfaceSubtle(context),
                   child: ListTile(
                     leading: const Icon(Icons.card_travel_rounded),
                     title: const Text('Belum ada Dana Titipan'),
@@ -838,16 +841,11 @@ class _RecordToTrustFundSheetState
             ],
 
             // Nominal + shortcut
-            Container(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-              decoration: BoxDecoration(
-                color: accentColor.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: accentColor.withValues(alpha: 0.4),
-                  width: 1.3,
-                ),
-              ),
+            NeobankCard(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+              radius: 16,
+              color: AppColors.surfaceSubtle(context),
+              borderColor: accentColor.withValues(alpha: 0.35),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -862,18 +860,18 @@ class _RecordToTrustFundSheetState
                     inputFormatters: [ThousandsSeparatorInputFormatter()],
                     textAlign: TextAlign.right,
                     style: tt.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
                       color: accentColor,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                     decoration: InputDecoration(
                       prefixText: 'Rp ',
                       prefixStyle: tt.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
                         color: accentColor.withValues(alpha: 0.8),
                       ),
                       hintText: '0',
                       border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
                       filled: false,
                       isDense: true,
                     ),
@@ -902,13 +900,16 @@ class _RecordToTrustFundSheetState
                     }),
                   ),
                   if (!isDeposit && !isRefund) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         Container(
                           decoration: BoxDecoration(
-                            color: cs.surface.withValues(alpha: 0.7),
-                            borderRadius: BorderRadius.circular(10),
+                            color: AppColors.surface(context),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: AppColors.border(context),
+                            ),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -917,8 +918,8 @@ class _RecordToTrustFundSheetState
                                 tooltip: 'Kurangi qty',
                                 visualDensity: VisualDensity.compact,
                                 constraints: const BoxConstraints(
-                                  minWidth: 30,
-                                  minHeight: 30,
+                                  minWidth: 32,
+                                  minHeight: 32,
                                 ),
                                 icon: const Icon(
                                   Icons.remove_rounded,
@@ -931,16 +932,18 @@ class _RecordToTrustFundSheetState
                               Text(
                                 '${_quantity}x',
                                 style: tt.labelLarge?.copyWith(
-                                  fontWeight: FontWeight.w800,
                                   color: accentColor,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                               ),
                               IconButton(
                                 tooltip: 'Tambah qty',
                                 visualDensity: VisualDensity.compact,
                                 constraints: const BoxConstraints(
-                                  minWidth: 30,
-                                  minHeight: 30,
+                                  minWidth: 32,
+                                  minHeight: 32,
                                 ),
                                 icon: const Icon(Icons.add_rounded, size: 16),
                                 onPressed: () => _changeTrustQty(_quantity + 1),
@@ -948,7 +951,7 @@ class _RecordToTrustFundSheetState
                             ],
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: TextField(
                             controller: _unitPriceCtrl,
@@ -999,7 +1002,7 @@ class _RecordToTrustFundSheetState
               ),
             ),
             if (!isDeposit && !isRefund) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: _merchantCtrl,
                 textCapitalization: TextCapitalization.words,
@@ -1010,9 +1013,9 @@ class _RecordToTrustFundSheetState
                 ),
               ),
             ],
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
 
-            if (wallets.isNotEmpty)
+            if (wallets.isNotEmpty) ...[
               DropdownButtonFormField<int>(
                 initialValue: _walletId,
                 decoration: InputDecoration(
@@ -1031,7 +1034,8 @@ class _RecordToTrustFundSheetState
                 ],
                 onChanged: (v) => setState(() => _walletId = v),
               ),
-            const SizedBox(height: 10),
+              const SizedBox(height: 12),
+            ],
 
             TextField(
               controller: _noteCtrl,
@@ -1041,7 +1045,7 @@ class _RecordToTrustFundSheetState
                 prefixIcon: Icon(Icons.notes_rounded),
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             AttachmentPickerCard(
               attachmentPath: _attachmentPath,
               caption: _titleCtrl.text.trim().isNotEmpty
@@ -1049,49 +1053,54 @@ class _RecordToTrustFundSheetState
                   : 'Bukti Dana Titipan',
               onChanged: (p) => setState(() => _attachmentPath = p),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
 
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: _occurredAt,
-                    firstDate: DateTime(2020),
-                    lastDate: DateTime.now().add(const Duration(days: 365)),
-                  );
-                  if (picked != null) {
-                    setState(() {
-                      _occurredAt = DateTime(
-                        picked.year,
-                        picked.month,
-                        picked.day,
-                        _occurredAt.hour,
-                        _occurredAt.minute,
-                      );
-                    });
-                  }
-                },
-                icon: const Icon(Icons.calendar_today_rounded, size: 16),
-                label: Text(
-                  'Tanggal: ${AppDateUtils.formatDayDate(_occurredAt)}',
+            NeobankGroupedCard(
+              radius: 16,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.calendar_today_rounded, size: 20),
+                  title: const Text('Tanggal'),
+                  trailing: Text(
+                    AppDateUtils.formatDayDate(_occurredAt),
+                    style: tt.bodyMedium?.copyWith(
+                      color: AppColors.textMuted(context),
+                    ),
+                  ),
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _occurredAt,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                    );
+                    if (picked != null) {
+                      setState(() {
+                        _occurredAt = DateTime(
+                          picked.year,
+                          picked.month,
+                          picked.day,
+                          _occurredAt.hour,
+                          _occurredAt.minute,
+                        );
+                      });
+                    }
+                  },
                 ),
-              ),
+                if (isRefund)
+                  CheckboxListTile(
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const Text(
+                      'Tandai Dana Titipan selesai jika sisa menjadi Rp 0',
+                    ),
+                    value: _autoCloseIfZero,
+                    onChanged: (v) =>
+                        setState(() => _autoCloseIfZero = v ?? true),
+                  ),
+              ],
             ),
 
-            if (isRefund)
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: const Text(
-                  'Tandai Dana Titipan selesai jika sisa menjadi Rp 0',
-                ),
-                value: _autoCloseIfZero,
-                onChanged: (v) => setState(() => _autoCloseIfZero = v ?? true),
-              ),
-
-            const SizedBox(height: 12),
+            const SizedBox(height: 20),
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
@@ -1102,11 +1111,11 @@ class _RecordToTrustFundSheetState
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.check_rounded),
+                    : const Icon(Icons.check_rounded, size: 18),
                 label: Text(
                   isDeposit
-                      ? 'Simpan Dana Masuk'
-                      : (isRefund ? 'Catat Pengembalian' : 'Simpan Pemakaian'),
+                      ? 'Simpan Tambah Dana'
+                      : (isRefund ? 'Simpan Pengembalian' : 'Simpan Pemakaian'),
                 ),
               ),
             ),

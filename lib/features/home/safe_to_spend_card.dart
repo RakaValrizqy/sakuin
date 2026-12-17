@@ -9,6 +9,7 @@ import 'package:sakuin/core/services/settings_service.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/spending_insights_calculator.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/budget/budget_providers.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
@@ -65,71 +66,76 @@ class SafeToSpendCard extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      showDragHandle: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final tt = Theme.of(ctx).textTheme;
+          final muted = AppColors.textMuted(ctx);
+
+          final modeTiles = <Widget>[
+            _ModeOptionTile(
+              selected: mode == SafeToSpendMode.auto,
+              title: 'Otomatis',
+              subtitle: 'Pakai sisa anggaran bulanan, lalu pos harian, atau total saldo',
+              onTap: () => setModalState(() => mode = SafeToSpendMode.auto),
+            ),
+            _ModeOptionTile(
+              selected: mode == SafeToSpendMode.budgets,
+              title: 'Sisa Anggaran Bulanan',
+              subtitle: 'Menghitung total sisa batas anggaran periode ini',
+              onTap: () => setModalState(() => mode = SafeToSpendMode.budgets),
+            ),
+            if (grouped.isNotEmpty)
+              _ModeOptionTile(
+                selected: mode == SafeToSpendMode.pockets,
+                title: 'Pos Budget Pilihan',
+                subtitle: 'Pos bernama sama lintas saku otomatis digabung',
+                onTap: () =>
+                    setModalState(() => mode = SafeToSpendMode.pockets),
+              ),
+            _ModeOptionTile(
+              selected: mode == SafeToSpendMode.totalBalance,
+              title: 'Total Saldo Aktif',
+              subtitle: 'Seluruh saldo dompet yang termasuk total saldo',
+              onTap: () =>
+                  setModalState(() => mode = SafeToSpendMode.totalBalance),
+            ),
+          ];
+
           return Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Sumber Batas Aman Harian', style: tt.titleLarge),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Pilih sumber dana yang dibagi rata ke sisa hari periode ini.',
-                    style: tt.bodySmall,
+                  const NeobankSheetHeader(
+                    title: 'Sumber Batas Aman Harian',
+                    subtitle: 'Pilih sumber dana yang dibagi rata ke sisa hari periode ini',
+                    padding: EdgeInsets.fromLTRB(0, 4, 0, 16),
                   ),
-                  const SizedBox(height: 12),
-                  _ModeOptionTile(
-                    selected: mode == SafeToSpendMode.auto,
-                    title: 'Otomatis (Direkomendasikan)',
-                    subtitle: 'Pakai sisa Anggaran Bulanan jika ada, atau Pos Harian, atau Total Saldo',
-                    onTap: () =>
-                        setModalState(() => mode = SafeToSpendMode.auto),
-                  ),
-                  _ModeOptionTile(
-                    selected: mode == SafeToSpendMode.budgets,
-                    title: 'Dari Sisa Anggaran Bulanan',
-                    subtitle:
-                        'Menghitung total sisa batas anggaran periode ini',
-                    onTap: () =>
-                        setModalState(() => mode = SafeToSpendMode.budgets),
-                  ),
-                  if (grouped.isNotEmpty)
-                    _ModeOptionTile(
-                      selected: mode == SafeToSpendMode.pockets,
-                      title: 'Dari Pos Budget Pilihan',
-                      subtitle: 'Pos bernama sama lintas saku otomatis digabung jadi 1 pilihan',
-                      onTap: () =>
-                          setModalState(() => mode = SafeToSpendMode.pockets),
-                    ),
-                  _ModeOptionTile(
-                    selected: mode == SafeToSpendMode.totalBalance,
-                    title: 'Dari Total Saldo Aktif',
-                    subtitle: 'Seluruh saldo dompet yang termasuk total saldo',
-                    onTap: () => setModalState(
-                      () => mode = SafeToSpendMode.totalBalance,
-                    ),
+                  NeobankGroupedCard(
+                    color: AppColors.surfaceSubtle(ctx),
+                    radius: 16,
+                    children: modeTiles,
                   ),
                   if (mode == SafeToSpendMode.pockets &&
                       grouped.isNotEmpty) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 16),
                     Text(
-                      'Pilih Pos Budget (Gabungan Semua Saku):',
-                      style: tt.labelMedium,
+                      'Pilih Pos Budget',
+                      style: tt.labelMedium?.copyWith(color: muted),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
-                      runSpacing: 6,
+                      runSpacing: 8,
                       children: [
                         for (final g in grouped)
                           FilterChip(
                             label: Text(
                               g.walletCount > 1
-                                  ? '${g.displayName} (${CurrencyFormatter.formatCompact(g.totalBalance)} • ${g.walletCount} saku)'
+                                  ? '${g.displayName} (${CurrencyFormatter.formatCompact(g.totalBalance)} · ${g.walletCount} saku)'
                                   : '${g.displayName} (${CurrencyFormatter.formatCompact(g.totalBalance)})',
                             ),
                             selected: selectedNames.contains(g.normalizedKey),
@@ -146,7 +152,7 @@ class SafeToSpendCard extends ConsumerWidget {
                       ],
                     ),
                   ],
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 20),
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton(
@@ -311,111 +317,111 @@ class SafeToSpendCard extends ConsumerWidget {
           );
     });
 
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final muted = AppColors.textMuted(context);
     final statusColor = result.isOverDailyLimit
         ? AppColors.expense(context)
         : (result.todayRatio >= 0.8
               ? AppColors.warning(context)
-              : AppColors.income(context));
+              : AppColors.accent(context));
 
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: () => _openConfigSheet(context, ref, allPockets),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final remainingLabel = hideBalances
+        ? CurrencyFormatter.masked
+        : (result.isOverDailyLimit
+              ? 'Lewat ${CurrencyFormatter.format(result.remainingToday.abs())}'
+              : CurrencyFormatter.format(result.remainingToday));
+
+    return NeobankCard(
+      padding: const EdgeInsets.all(20),
+      onTap: () => _openConfigSheet(context, ref, allPockets),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Icon(Icons.shield_outlined, size: 18, color: statusColor),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'Aman Dipakai Hari Ini',
-                      style: tt.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+              Expanded(
+                child: Text(
+                  'Aman Dipakai Hari Ini',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.titleSmall?.copyWith(
+                    color: AppColors.textPrimary(context),
+                    fontWeight: FontWeight.w600,
                   ),
-                  Text(
-                    '${result.daysRemaining} hari lagi',
-                    style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.tune_rounded,
-                    size: 16,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(
-                    hideBalances
-                        ? CurrencyFormatter.masked
-                        : (result.isOverDailyLimit
-                              ? 'Lewat ${CurrencyFormatter.format(result.remainingToday.abs())}'
-                              : CurrencyFormatter.format(
-                                  result.remainingToday,
-                                )),
-                    style: tt.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: statusColor,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      hideBalances
-                          ? ''
-                          : 'dari jatah ${CurrencyFormatter.formatCompact(result.dailyAllowance)}/hari',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
-                  value: result.todayRatio.clamp(0.0, 1.0),
-                  minHeight: 7,
-                  color: statusColor,
-                  backgroundColor: cs.surfaceContainerHighest,
                 ),
               ),
-              const SizedBox(height: 6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Sumber: ${result.sourceLabel}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                  ),
-                  Text(
-                    hideBalances
-                        ? ''
-                        : 'Terpakai ${CurrencyFormatter.formatCompact(result.spentToday)}',
-                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                ],
+              const SizedBox(width: 8),
+              Text(
+                '${result.daysRemaining} hari lagi',
+                style: tt.labelSmall?.copyWith(
+                  color: muted,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
+              const SizedBox(width: 8),
+              Icon(Icons.tune_rounded, size: 16, color: muted),
             ],
           ),
-        ),
+          const SizedBox(height: 12),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.end,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              Text(
+                remainingLabel,
+                style: tt.headlineSmall?.copyWith(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.4,
+                  height: 1.15,
+                  color: statusColor,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              if (!hideBalances)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Text(
+                    'dari ${CurrencyFormatter.formatCompact(result.dailyAllowance)}/hari',
+                    style: tt.bodySmall?.copyWith(
+                      color: muted,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          NeobankProgressBar(
+            value: result.todayRatio,
+            color: statusColor,
+            height: 6,
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  result.sourceLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.bodySmall?.copyWith(color: muted),
+                ),
+              ),
+              if (!hideBalances) ...[
+                const SizedBox(width: 12),
+                Text(
+                  'Terpakai ${CurrencyFormatter.formatCompact(result.spentToday)}',
+                  style: tt.bodySmall?.copyWith(
+                    color: muted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -436,18 +442,47 @@ class _ModeOptionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(
-        selected
-            ? Icons.radio_button_checked_rounded
-            : Icons.radio_button_off_rounded,
-        color: selected ? cs.primary : cs.onSurfaceVariant,
-      ),
-      title: Text(title),
-      subtitle: Text(subtitle),
+    final tt = Theme.of(context).textTheme;
+    final accent = AppColors.accent(context);
+    final muted = AppColors.textMuted(context);
+
+    return InkWell(
       onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(
+                selected
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_off_rounded,
+                size: 20,
+                color: selected ? accent : muted,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: tt.titleSmall?.copyWith(
+                      color: AppColors.textPrimary(context),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: tt.bodySmall?.copyWith(color: muted)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -12,6 +12,7 @@ import 'package:sakuin/core/utils/quick_input_parser.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
 import 'package:sakuin/core/widgets/attachment_picker_card.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/core/widgets/nominal_shortcut_bar.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/debt/debt_form_sheet.dart';
@@ -71,7 +72,7 @@ class DebtDetailScreen extends ConsumerWidget {
     final noteCtrl = TextEditingController();
     var occurredAt = DateTime.now();
 
-    // Opsi 1 (konfirmasi user): Piutang default catat ke Laporan Pengeluaran (saldo dompet tetap 0).
+    // Piutang default catat ke Laporan Pengeluaran (saldo dompet tetap 0).
     // Hutang Saya default tutup saja tanpa masuk laporan (opsional catat sebagai Pemasukan Hadiah).
     var recordInReport = isTheyOwe;
 
@@ -102,39 +103,36 @@ class DebtDetailScreen extends ConsumerWidget {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final tt = Theme.of(ctx).textTheme;
-          final cs = Theme.of(ctx).colorScheme;
           return Padding(
             padding: EdgeInsets.only(
               bottom: MediaQuery.viewInsetsOf(ctx).bottom,
             ),
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    isTheyOwe
+                  NeobankSheetHeader(
+                    title: isTheyOwe
                         ? 'Ikhlaskan Piutang'
                         : 'Anggap Lunas / Dibebaskan',
-                    style: tt.titleLarge,
+                    padding: const EdgeInsets.fromLTRB(0, 4, 0, 14),
                   ),
-                  const SizedBox(height: 6),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: cs.secondaryContainer.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                  NeobankCard(
+                    padding: const EdgeInsets.all(14),
+                    radius: 14,
+                    color: AppColors.surfaceSubtle(ctx),
                     child: Text(
                       isTheyOwe
-                          ? 'Piutang ke ${item.person.name} akan ditandai lunas. Saldo fisik dompet & pos budget TIDAK berubah (0 perubahan).'
-                          : 'Hutang ke ${item.person.name} akan ditutup sebagai lunas/dibebaskan. Saldo fisik dompet & pos budget TIDAK berubah.',
-                      style: tt.bodySmall,
+                          ? 'Piutang ke ${item.person.name} akan ditandai lunas. Saldo fisik dompet & pos budget tidak berubah.'
+                          : 'Hutang ke ${item.person.name} akan ditutup sebagai lunas atau dibebaskan. Saldo fisik dompet & pos budget tidak berubah.',
+                      style: tt.bodySmall?.copyWith(
+                        color: AppColors.textMuted(ctx),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                   TextField(
                     controller: amountCtrl,
                     keyboardType: TextInputType.number,
@@ -151,43 +149,54 @@ class DebtDetailScreen extends ConsumerWidget {
                     hapticsEnabled: haptics,
                     onChanged: () => setModalState(() {}),
                   ),
-                  const SizedBox(height: 8),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.calendar_today_rounded),
-                    title: const Text('Tanggal'),
-                    trailing: Text(AppDateUtils.formatShortDate(occurredAt)),
-                    onTap: () async {
-                      final picked = await showDatePicker(
-                        context: ctx,
-                        initialDate: occurredAt,
-                        firstDate: DateTime(2000),
-                        lastDate: DateTime(2100),
-                      );
-                      if (picked != null) {
-                        setModalState(() => occurredAt = picked);
-                      }
-                    },
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      isTheyOwe
-                          ? 'Catat sebagai Pengeluaran'
-                          : 'Catat sebagai Pemasukan Hadiah',
-                    ),
-                    subtitle: Text(
-                      isTheyOwe
-                          ? 'Masuk ke Laporan Pengeluaran (mis. Hadiah/Sedekah) tanpa memotong dompet lagi'
-                          : 'Opsional: masukkan ke Laporan Pemasukan tanpa mengubah saldo dompet',
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                    value: recordInReport,
-                    onChanged: wallets.isEmpty
-                        ? null
-                        : (v) => setModalState(() => recordInReport = v),
+                  const SizedBox(height: 12),
+                  NeobankGroupedCard(
+                    radius: 16,
+                    children: [
+                      ListTile(
+                        leading: const Icon(
+                          Icons.calendar_today_rounded,
+                          size: 20,
+                        ),
+                        title: const Text('Tanggal'),
+                        trailing: Text(
+                          AppDateUtils.formatShortDate(occurredAt),
+                          style: tt.bodyMedium?.copyWith(
+                            color: AppColors.textMuted(ctx),
+                          ),
+                        ),
+                        onTap: () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: occurredAt,
+                            firstDate: DateTime(2000),
+                            lastDate: DateTime(2100),
+                          );
+                          if (picked != null) {
+                            setModalState(() => occurredAt = picked);
+                          }
+                        },
+                      ),
+                      SwitchListTile(
+                        title: Text(
+                          isTheyOwe
+                              ? 'Catat sebagai Pengeluaran'
+                              : 'Catat sebagai Pemasukan Hadiah',
+                        ),
+                        subtitle: Text(
+                          isTheyOwe
+                              ? 'Masuk ke Laporan Pengeluaran tanpa memotong dompet lagi'
+                              : 'Opsional: masukkan ke Laporan Pemasukan tanpa mengubah saldo dompet',
+                        ),
+                        value: recordInReport,
+                        onChanged: wallets.isEmpty
+                            ? null
+                            : (v) => setModalState(() => recordInReport = v),
+                      ),
+                    ],
                   ),
                   if (recordInReport && categories.isNotEmpty) ...[
+                    const SizedBox(height: 12),
                     DropdownButtonFormField<int>(
                       key: ValueKey('forgive_cat_$categoryId'),
                       initialValue: categoryId,
@@ -202,8 +211,8 @@ class DebtDetailScreen extends ConsumerWidget {
                       ],
                       onChanged: (v) => setModalState(() => categoryId = v),
                     ),
-                    const SizedBox(height: 10),
                   ],
+                  const SizedBox(height: 12),
                   TextField(
                     controller: noteCtrl,
                     decoration: const InputDecoration(
@@ -211,7 +220,7 @@ class DebtDetailScreen extends ConsumerWidget {
                       hintText: 'Contoh: Diikhlaskan / traktir teman',
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 20),
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
@@ -245,7 +254,10 @@ class DebtDetailScreen extends ConsumerWidget {
                           );
                         }
                       },
-                      icon: const Icon(Icons.volunteer_activism_rounded),
+                      icon: const Icon(
+                        Icons.volunteer_activism_rounded,
+                        size: 18,
+                      ),
                       label: Text(
                         isTheyOwe
                             ? 'Ikhlaskan Sekarang'
@@ -286,7 +298,7 @@ class DebtDetailScreen extends ConsumerWidget {
     final noteCtrl = TextEditingController();
     final haptics = ref.read(settingsProvider).hapticsEnabled;
 
-    // Tidak auto-ON jika hutang awal tidak terkait dompet (sesuai preferensi user)
+    // Tidak auto-ON jika hutang awal tidak terkait dompet
     var affectWallet = item.debt.walletId != null && wallets.isNotEmpty;
     int? walletId =
         (item.debt.walletId != null &&
@@ -295,8 +307,6 @@ class DebtDetailScreen extends ConsumerWidget {
         : (wallets.isNotEmpty ? wallets.first.wallet.id : null);
     int? pocketId = item.debt.pocketId;
 
-    // Untuk "Saya Berutang" (i_owe): default masuk sebagai Pengeluaran saat catat ke dompet.
-    // Untuk "Piutang" (they_owe): tidak dijadikan pemasukan.
     var recordAsExpense = isIOwe;
     int? categoryId =
         expenseCategories
@@ -366,7 +376,6 @@ class DebtDetailScreen extends ConsumerWidget {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final tt = Theme.of(ctx).textTheme;
-          final cs = Theme.of(ctx).colorScheme;
           final parsedAmt = AmountParser.parse(amountCtrl.text) ?? 0;
           final selectedWallet = wallets
               .where((w) => w.wallet.id == walletId)
@@ -382,18 +391,17 @@ class DebtDetailScreen extends ConsumerWidget {
               bottom: MediaQuery.viewInsetsOf(ctx).bottom,
             ),
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('Catat Pembayaran / Cicilan', style: tt.titleLarge),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Sisa saat ini: ${CurrencyFormatter.format(item.remaining)}',
-                    style: tt.bodyMedium,
+                  NeobankSheetHeader(
+                    title: 'Catat Pembayaran / Cicilan',
+                    subtitle:
+                        'Sisa saat ini: ${CurrencyFormatter.format(item.remaining)}',
+                    padding: const EdgeInsets.fromLTRB(0, 4, 0, 14),
                   ),
-                  const SizedBox(height: 14),
                   TextField(
                     controller: amountCtrl,
                     autofocus: true,
@@ -440,40 +448,57 @@ class DebtDetailScreen extends ConsumerWidget {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.calendar_today_rounded),
-                    title: const Text('Tanggal bayar'),
-                    trailing: Text(AppDateUtils.formatShortDate(paidAt)),
-                    onTap: () async {
-                      final picked = await showDatePicker(
-                        context: ctx,
-                        initialDate: paidAt,
-                        firstDate: DateTime(2000),
-                        lastDate: DateTime(2100),
-                      );
-                      if (picked != null) setModalState(() => paidAt = picked);
-                    },
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Catat ke dompet'),
-                    subtitle: Text(
-                      isIOwe ? 'Mengurangi saldo dompet yang kamu pakai bayar' : 'Menambah saldo dompet penerima (tidak dihitung pemasukan)',
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                    value: affectWallet,
-                    onChanged: wallets.isEmpty
-                        ? null
-                        : (v) => setModalState(() {
-                            affectWallet = v;
-                            if (v && walletId == null && wallets.isNotEmpty) {
-                              walletId = wallets.first.wallet.id;
-                            }
-                          }),
+                  const SizedBox(height: 12),
+                  NeobankGroupedCard(
+                    radius: 16,
+                    children: [
+                      ListTile(
+                        leading: const Icon(
+                          Icons.calendar_today_rounded,
+                          size: 20,
+                        ),
+                        title: const Text('Tanggal bayar'),
+                        trailing: Text(
+                          AppDateUtils.formatShortDate(paidAt),
+                          style: tt.bodyMedium?.copyWith(
+                            color: AppColors.textMuted(ctx),
+                          ),
+                        ),
+                        onTap: () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: paidAt,
+                            firstDate: DateTime(2000),
+                            lastDate: DateTime(2100),
+                          );
+                          if (picked != null) {
+                            setModalState(() => paidAt = picked);
+                          }
+                        },
+                      ),
+                      SwitchListTile(
+                        title: const Text('Catat ke dompet'),
+                        subtitle: Text(
+                          isIOwe
+                              ? 'Mengurangi saldo dompet yang kamu pakai bayar'
+                              : 'Menambah saldo dompet penerima (tidak dihitung pemasukan)',
+                        ),
+                        value: affectWallet,
+                        onChanged: wallets.isEmpty
+                            ? null
+                            : (v) => setModalState(() {
+                                affectWallet = v;
+                                if (v &&
+                                    walletId == null &&
+                                    wallets.isNotEmpty) {
+                                  walletId = wallets.first.wallet.id;
+                                }
+                              }),
+                      ),
+                    ],
                   ),
                   if (affectWallet && wallets.isNotEmpty) ...[
+                    const SizedBox(height: 12),
                     DropdownButtonFormField<int>(
                       key: ValueKey('pay_wallet_$walletId'),
                       initialValue: walletId,
@@ -497,16 +522,13 @@ class DebtDetailScreen extends ConsumerWidget {
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
+                          horizontal: 14,
+                          vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color:
-                              (isIOwe
-                                      ? AppColors.expense(ctx)
-                                      : AppColors.income(ctx))
-                                  .withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(10),
+                          color: AppColors.surfaceSubtle(ctx),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.border(ctx)),
                         ),
                         child: Text(
                           isIOwe
@@ -517,12 +539,13 @@ class DebtDetailScreen extends ConsumerWidget {
                                 ? AppColors.expense(ctx)
                                 : AppColors.income(ctx),
                             fontWeight: FontWeight.w600,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),
                     ],
                     if (walletPockets.isNotEmpty) ...[
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       DropdownButtonFormField<int?>(
                         key: ValueKey('pay_pocket_${walletId}_$pocketId'),
                         initialValue: pocketId,
@@ -546,21 +569,22 @@ class DebtDetailScreen extends ConsumerWidget {
                       ),
                     ],
                     if (isIOwe) ...[
-                      const SizedBox(height: 6),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Catat sebagai Pengeluaran'),
-                        subtitle: Text(
-                          'Muncul di Transaksi Terbaru & Laporan Pengeluaran (saldo tetap hanya dipotong 1x)',
-                          style: tt.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
+                      const SizedBox(height: 12),
+                      NeobankCard(
+                        padding: EdgeInsets.zero,
+                        radius: 16,
+                        child: SwitchListTile(
+                          title: const Text('Catat sebagai Pengeluaran'),
+                          subtitle: const Text(
+                            'Muncul di Transaksi & Laporan Pengeluaran (saldo hanya dipotong 1x)',
                           ),
+                          value: recordAsExpense,
+                          onChanged: (v) =>
+                              setModalState(() => recordAsExpense = v),
                         ),
-                        value: recordAsExpense,
-                        onChanged: (v) =>
-                            setModalState(() => recordAsExpense = v),
                       ),
                       if (recordAsExpense && expenseCategories.isNotEmpty) ...[
+                        const SizedBox(height: 12),
                         DropdownButtonFormField<int>(
                           key: ValueKey('pay_cat_$categoryId'),
                           initialValue: categoryId,
@@ -576,7 +600,7 @@ class DebtDetailScreen extends ConsumerWidget {
                           ],
                           onChanged: (v) => setModalState(() => categoryId = v),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         TextField(
                           controller: itemNameCtrl,
                           textCapitalization: TextCapitalization.sentences,
@@ -587,22 +611,22 @@ class DebtDetailScreen extends ConsumerWidget {
                         ),
                       ],
                     ],
-                    const SizedBox(height: 10),
                   ],
+                  const SizedBox(height: 12),
                   AttachmentPickerCard(
                     attachmentPath: attachmentPath,
                     caption: 'Bukti Pembayaran ${item.person.name}',
                     onChanged: (path) =>
                         setModalState(() => attachmentPath = path),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: noteCtrl,
                     decoration: const InputDecoration(
                       labelText: 'Catatan (opsional)',
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 20),
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton(
@@ -645,7 +669,7 @@ class DebtDetailScreen extends ConsumerWidget {
                     ),
                   ),
                   if (isIOwe && affectWallet && walletId != null) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     SizedBox(
                       width: double.infinity,
                       child: OutlinedButton.icon(
@@ -715,47 +739,46 @@ class DebtDetailScreen extends ConsumerWidget {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final tt = Theme.of(ctx).textTheme;
-          final cs = Theme.of(ctx).colorScheme;
           return Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Jadikan Transaksi / Pecah Item', style: tt.titleLarge),
-                const SizedBox(height: 6),
-                Text(
-                  'Nominal: ${CurrencyFormatter.format(defaultAmount)} • ${item.person.name}',
-                  style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                NeobankSheetHeader(
+                  title: 'Jadikan Transaksi / Pecah Item',
+                  subtitle:
+                      'Nominal: ${CurrencyFormatter.format(defaultAmount)} • ${item.person.name}',
+                  padding: const EdgeInsets.fromLTRB(0, 4, 0, 14),
                 ),
                 if (hasLinkedTx) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: cs.secondaryContainer.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
+                  NeobankCard(
+                    padding: const EdgeInsets.all(12),
+                    radius: 14,
+                    color: AppColors.warningContainer(ctx),
+                    borderColor: AppColors.warning(ctx).withValues(alpha: 0.3),
                     child: Text(
                       'Catatan: Hutang ini sudah memiliki transaksi pengeluaran tertaut. Pastikan tidak menduplikasi pencatatan.',
-                      style: tt.bodySmall,
+                      style: tt.bodySmall?.copyWith(
+                        color: AppColors.textPrimary(ctx),
+                      ),
                     ),
                   ),
+                  const SizedBox(height: 12),
                 ] else if (hasDirectWalletPayment) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: cs.primaryContainer.withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
+                  NeobankCard(
+                    padding: const EdgeInsets.all(12),
+                    radius: 14,
+                    color: AppColors.surfaceSubtle(ctx),
                     child: Text(
                       'Pembayaran dompet lama akan otomatis dialihkan ke transaksi breakdown ini agar saldo dompet tidak terpotong 2 kali.',
-                      style: tt.bodySmall,
+                      style: tt.bodySmall?.copyWith(
+                        color: AppColors.textMuted(ctx),
+                      ),
                     ),
                   ),
+                  const SizedBox(height: 12),
                 ],
-                const SizedBox(height: 12),
                 DropdownButtonFormField<int>(
                   key: ValueKey('bd_wallet_$walletId'),
                   initialValue: walletId,
@@ -774,45 +797,49 @@ class DebtDetailScreen extends ConsumerWidget {
                   },
                 ),
                 if (hasRemaining) ...[
-                  const SizedBox(height: 6),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Sekaligus catat pelunasan hutang ini'),
-                    subtitle: Text(
-                      'Hutang otomatis berstatus Lunas & saldo dompet hanya dipotong 1x dari transaksi',
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  const SizedBox(height: 12),
+                  NeobankCard(
+                    padding: EdgeInsets.zero,
+                    radius: 16,
+                    child: SwitchListTile(
+                      title: const Text('Sekaligus catat pelunasan hutang ini'),
+                      subtitle: const Text(
+                        'Hutang otomatis berstatus Lunas & saldo dompet hanya dipotong 1x dari transaksi',
+                      ),
+                      value: alsoSettle,
+                      onChanged: (v) => setModalState(() => alsoSettle = v),
                     ),
-                    value: alsoSettle,
-                    onChanged: (v) => setModalState(() => alsoSettle = v),
                   ),
                 ],
-                const SizedBox(height: 12),
-                ListTile(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(color: cs.outlineVariant),
-                  ),
-                  leading: Icon(Icons.receipt_long_rounded, color: cs.primary),
-                  title: const Text('Jadikan 1 Transaksi Biasa'),
-                  subtitle: const Text(
-                    'Buka form transaksi dengan nominal & catatan terisi otomatis',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.pop(ctx, 'single'),
-                ),
-                const SizedBox(height: 10),
-                ListTile(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(color: cs.outlineVariant),
-                  ),
-                  leading: Icon(Icons.call_split_rounded, color: cs.primary),
-                  title: const Text('Pecah Jadi Beberapa Item'),
-                  subtitle: const Text(
-                    'Bagi rincian hutang ke beberapa item, kategori, & pos budget berbeda',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.pop(ctx, 'split'),
+                const SizedBox(height: 16),
+                NeobankGroupedCard(
+                  radius: 16,
+                  children: [
+                    ListTile(
+                      leading: Icon(
+                        Icons.receipt_long_rounded,
+                        color: AppColors.accent(ctx),
+                      ),
+                      title: const Text('Jadikan 1 Transaksi Biasa'),
+                      subtitle: const Text(
+                        'Buka form transaksi dengan nominal & catatan terisi otomatis',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.pop(ctx, 'single'),
+                    ),
+                    ListTile(
+                      leading: Icon(
+                        Icons.call_split_rounded,
+                        color: AppColors.accent(ctx),
+                      ),
+                      title: const Text('Pecah Jadi Beberapa Item'),
+                      subtitle: const Text(
+                        'Bagi rincian hutang ke beberapa item, kategori, & pos budget berbeda',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.pop(ctx, 'split'),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -893,8 +920,8 @@ class DebtDetailScreen extends ConsumerWidget {
         SnackBar(
           content: Text(
             alsoSettle && hasRemaining
-                ? 'Berhasil di-breakdown ke transaksi & hutang ditandai lunas!'
-                : 'Berhasil di-breakdown ke transaksi biasa!',
+                ? 'Berhasil di-breakdown ke transaksi & hutang ditandai lunas'
+                : 'Berhasil di-breakdown ke transaksi biasa',
           ),
         ),
       );
@@ -907,7 +934,6 @@ class DebtDetailScreen extends ConsumerWidget {
     final item = debts.where((d) => d.debt.id == debtId).firstOrNull;
     final paymentsAsync = ref.watch(debtPaymentDetailsProvider(debtId));
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
 
     if (item == null) {
       return Scaffold(
@@ -960,255 +986,188 @@ class DebtDetailScreen extends ConsumerWidget {
             )
           : null,
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Flexible(
-                        child: Chip(
-                          label: Text(
-                            isTheyOwe
-                                ? '${item.person.name} berutang ke kamu'
-                                : 'Kamu berutang ke ${item.person.name}',
-                          ),
-                        ),
+          NeobankCard(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: NeobankStatusPill(
+                        label: isTheyOwe
+                            ? '${item.person.name} berutang'
+                            : 'Kamu berutang ke ${item.person.name}',
+                        color: AppColors.textMuted(context),
+                        backgroundColor: AppColors.surfaceSubtle(context),
                       ),
-                      const SizedBox(width: 8),
-                      Chip(
-                        backgroundColor: statusColor.withValues(alpha: 0.15),
-                        label: Text(
-                          item.debt.status == 'settled'
-                              ? 'Lunas'
-                              : (item.isOverdue ? 'Jatuh Tempo' : 'Aktif'),
-                          style: TextStyle(
-                            color: statusColor,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Sisa Hutang',
-                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                  AmountText(
-                    amount: item.remaining,
-                    type: item.remaining == 0
-                        ? 'income'
-                        : (isTheyOwe ? 'income' : 'expense'),
-                    style: tt.headlineMedium,
-                  ),
-                  const SizedBox(height: 10),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: LinearProgressIndicator(
-                      value: item.progress,
-                      minHeight: 10,
+                    ),
+                    const SizedBox(width: 8),
+                    NeobankStatusPill(
+                      label: item.debt.status == 'settled'
+                          ? 'Lunas'
+                          : (item.isOverdue ? 'Jatuh Tempo' : 'Aktif'),
                       color: statusColor,
-                      backgroundColor: cs.surfaceContainerHighest,
+                      showDot: true,
                     ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Sisa Hutang',
+                  style: tt.labelMedium?.copyWith(
+                    color: AppColors.textMuted(context),
                   ),
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Terbayar: ${CurrencyFormatter.format(item.paidTotal)}',
-                        style: tt.bodySmall,
-                      ),
-                      Text(
-                        'Pokok: ${CurrencyFormatter.format(item.debt.principal)}',
-                        style: tt.bodySmall,
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 24),
-                  _InfoLine(
-                    label: 'Tanggal dicatat',
-                    value: AppDateUtils.formatDayDate(
-                      DateTime.fromMillisecondsSinceEpoch(item.debt.createdAt)
-                          .toLocal(),
-                    ),
-                  ),
-                  if (item.debt.dueDate != null)
-                    _InfoLine(
-                      label: 'Jatuh tempo',
-                      value: AppDateUtils.formatDayDate(
-                        DateTime.fromMillisecondsSinceEpoch(item.debt.dueDate!)
-                            .toLocal(),
-                      ),
-                    ),
-                  if (item.walletName != null)
-                    _InfoLine(label: 'Dompet terkait', value: item.walletName!),
-                  if (item.pocketName != null)
-                    _InfoLine(
-                      label: 'Pos budget terkait',
-                      value: item.pocketName!,
-                    ),
-                  if (item.debt.note.isNotEmpty)
-                    _InfoLine(label: 'Catatan', value: item.debt.note),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.tonalIcon(
-                      onPressed: () =>
-                          _showBreakdownSheet(context, ref, item, paymentsList),
-                      icon: const Icon(Icons.call_split_rounded, size: 18),
-                      label: const Text('Jadikan Transaksi / Pecah Item'),
-                    ),
-                  ),
-                  if (item.remaining > 0) ...[
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () =>
-                            _showForgiveDebtSheet(context, ref, item),
-                        icon: const Icon(
-                          Icons.volunteer_activism_outlined,
-                          size: 18,
-                        ),
-                        label: Text(
-                          isTheyOwe
-                              ? 'Ikhlaskan / Anggap Lunas'
-                              : 'Anggap Lunas / Dibebaskan',
-                        ),
+                ),
+                const SizedBox(height: 4),
+                AmountText(
+                  amount: item.remaining,
+                  type: item.remaining == 0
+                      ? 'income'
+                      : (isTheyOwe ? 'income' : 'expense'),
+                  style: tt.headlineMedium,
+                ),
+                const SizedBox(height: 14),
+                NeobankProgressBar(
+                  value: item.progress,
+                  height: 6,
+                  color: statusColor,
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Terbayar ${CurrencyFormatter.format(item.paidTotal)}',
+                      style: tt.labelMedium?.copyWith(
+                        color: AppColors.textMuted(context),
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () => ref
-                            .read(debtActionsProvider)
-                            .shareBillingReminder(item),
-                        icon: const Icon(Icons.share_rounded),
-                        label: const Text('Bagikan Pengingat Penagihan'),
+                    Text(
+                      'Pokok ${CurrencyFormatter.format(item.debt.principal)}',
+                      style: tt.labelMedium?.copyWith(
+                        color: AppColors.textMuted(context),
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
+                ),
+                Divider(
+                  height: 28,
+                  thickness: 1,
+                  color: AppColors.border(context),
+                ),
+                _InfoLine(
+                  label: 'Tanggal dicatat',
+                  value: AppDateUtils.formatDayDate(
+                    DateTime.fromMillisecondsSinceEpoch(item.debt.createdAt)
+                        .toLocal(),
+                  ),
+                ),
+                if (item.debt.dueDate != null)
+                  _InfoLine(
+                    label: 'Jatuh tempo',
+                    value: AppDateUtils.formatDayDate(
+                      DateTime.fromMillisecondsSinceEpoch(item.debt.dueDate!)
+                          .toLocal(),
+                    ),
+                    valueColor: item.isOverdue
+                        ? AppColors.expense(context)
+                        : null,
+                  ),
+                if (item.walletName != null)
+                  _InfoLine(label: 'Dompet terkait', value: item.walletName!),
+                if (item.pocketName != null)
+                  _InfoLine(
+                    label: 'Pos budget terkait',
+                    value: item.pocketName!,
+                  ),
+                if (item.debt.note.isNotEmpty)
+                  _InfoLine(label: 'Catatan', value: item.debt.note),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonalIcon(
+                    onPressed: () =>
+                        _showBreakdownSheet(context, ref, item, paymentsList),
+                    icon: const Icon(Icons.call_split_rounded, size: 18),
+                    label: const Text('Jadikan Transaksi / Pecah Item'),
+                  ),
+                ),
+                if (item.remaining > 0) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () =>
+                          _showForgiveDebtSheet(context, ref, item),
+                      icon: const Icon(
+                        Icons.volunteer_activism_outlined,
+                        size: 18,
+                      ),
+                      label: Text(
+                        isTheyOwe
+                            ? 'Ikhlaskan / Anggap Lunas'
+                            : 'Anggap Lunas / Dibebaskan',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => ref
+                          .read(debtActionsProvider)
+                          .shareBillingReminder(item),
+                      icon: const Icon(Icons.share_rounded, size: 18),
+                      label: const Text('Bagikan Pengingat Penagihan'),
+                    ),
+                  ),
                 ],
-              ),
+              ],
             ),
           ),
-          const SizedBox(height: 18),
-          Text('Riwayat Pembayaran', style: tt.titleMedium),
-          const SizedBox(height: 8),
+          NeobankSectionHeader(
+            title: 'Riwayat Pembayaran',
+            trailingLabel: paymentsList.isNotEmpty
+                ? '${paymentsList.length} catatan'
+                : null,
+          ),
           paymentsAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
+            loading: () => const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            ),
             error: (e, _) => Text('Error: $e'),
             data: (payments) {
               if (payments.isEmpty) {
-                return Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(
-                      'Belum ada pembayaran / cicilan dicatat.',
-                      style: tt.bodyMedium?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
+                return NeobankCard(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    'Belum ada pembayaran atau cicilan dicatat.',
+                    textAlign: TextAlign.center,
+                    style: tt.bodyMedium?.copyWith(
+                      color: AppColors.textMuted(context),
                     ),
                   ),
                 );
               }
-              return Card(
-                child: Column(
-                  children: [
-                    for (var i = 0; i < payments.length; i++) ...[
-                      if (i > 0) const Divider(height: 1),
-                      Builder(
-                        builder: (_) {
-                          final detail = payments[i];
-                          final p = detail.payment;
-                          final hasAttach =
-                              p.attachmentPath != null &&
-                              p.attachmentPath!.trim().isNotEmpty;
-                          final subParts = <String>[
-                            AppDateUtils.formatShortDate(
-                              DateTime.fromMillisecondsSinceEpoch(p.paidAt)
-                                  .toLocal(),
-                            ),
-                            if (detail.isForgiven)
-                              detail.forgivenTxCount > 0
-                                  ? (isTheyOwe
-                                        ? 'Diikhlaskan • Masuk Pengeluaran (dompet tetap)'
-                                        : 'Dibebaskan • Masuk Pemasukan (dompet tetap)')
-                                  : 'Diikhlaskan (tanpa ubah dompet)'
-                            else if (detail.walletName != null)
-                              detail.pocketName != null
-                                  ? '${detail.walletName} (${detail.pocketName})'
-                                  : detail.walletName!
-                            else
-                              'Tanpa ubah dompet',
-                            if (detail.linkedTxCount > 1)
-                              'Pengeluaran (${detail.linkedTxCount} item)'
-                            else if (detail.linkedTxCount == 1)
-                              'Dicatat ke Pengeluaran',
-                            if (p.note.isNotEmpty) p.note,
-                          ];
-                          return ListTile(
-                            leading: Icon(
-                              detail.isForgiven
-                                  ? Icons.volunteer_activism_rounded
-                                  : (detail.affectsWallet
-                                        ? Icons.account_balance_wallet_rounded
-                                        : Icons.check_circle_outline_rounded),
-                              color: detail.isForgiven
-                                  ? cs.tertiary
-                                  : (isTheyOwe
-                                        ? AppColors.income(context)
-                                        : AppColors.expense(context)),
-                            ),
-                            title: AmountText(
-                              amount: p.amount,
-                              type: isTheyOwe ? 'income' : 'expense',
-                              signed: true,
-                              style: tt.titleMedium,
-                            ),
-                            subtitle: Text(subParts.join(' • ')),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (hasAttach)
-                                  IconButton(
-                                    tooltip: 'Lihat foto bukti',
-                                    icon: Icon(
-                                      Icons.image_outlined,
-                                      color: cs.primary,
-                                    ),
-                                    onPressed: () => showAttachmentViewerDialog(
-                                      context,
-                                      path: p.attachmentPath!,
-                                      caption:
-                                          'Bukti Bayar ${item.person.name} (${CurrencyFormatter.format(p.amount)})',
-                                    ),
-                                  ),
-                                IconButton(
-                                  tooltip: 'Hapus pembayaran',
-                                  icon: const Icon(
-                                    Icons.delete_outline_rounded,
-                                  ),
-                                  onPressed: () => ref
-                                      .read(debtActionsProvider)
-                                      .deletePayment(p.id, debtId),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ],
-                ),
+              return NeobankGroupedCard(
+                dividerIndent: 68,
+                children: [
+                  for (final detail in payments)
+                    _PaymentHistoryRow(
+                      detail: detail,
+                      item: item,
+                      isTheyOwe: isTheyOwe,
+                      onDelete: () => ref
+                          .read(debtActionsProvider)
+                          .deletePayment(detail.payment.id, debtId),
+                    ),
+                ],
               );
             },
           ),
@@ -1218,29 +1177,158 @@ class DebtDetailScreen extends ConsumerWidget {
   }
 }
 
-class _InfoLine extends StatelessWidget {
-  const _InfoLine({required this.label, required this.value});
+class _PaymentHistoryRow extends StatelessWidget {
+  const _PaymentHistoryRow({
+    required this.detail,
+    required this.item,
+    required this.isTheyOwe,
+    required this.onDelete,
+  });
 
-  final String label;
-  final String value;
+  final DebtPaymentDetail detail;
+  final DebtWithSummary item;
+  final bool isTheyOwe;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final p = detail.payment;
+    final hasAttach =
+        p.attachmentPath != null && p.attachmentPath!.trim().isNotEmpty;
+    final iconColor = detail.isForgiven
+        ? AppColors.transfer(context)
+        : (isTheyOwe ? AppColors.income(context) : AppColors.expense(context));
+
+    final subParts = <String>[
+      AppDateUtils.formatShortDate(
+        DateTime.fromMillisecondsSinceEpoch(p.paidAt).toLocal(),
+      ),
+      if (detail.isForgiven)
+        detail.forgivenTxCount > 0
+            ? (isTheyOwe
+                  ? 'Diikhlaskan • Masuk Pengeluaran (dompet tetap)'
+                  : 'Dibebaskan • Masuk Pemasukan (dompet tetap)')
+            : 'Diikhlaskan (tanpa ubah dompet)'
+      else if (detail.walletName != null)
+        detail.pocketName != null
+            ? '${detail.walletName} (${detail.pocketName})'
+            : detail.walletName!
+      else
+        'Tanpa ubah dompet',
+      if (detail.linkedTxCount > 1)
+        'Pengeluaran (${detail.linkedTxCount} item)'
+      else if (detail.linkedTxCount == 1)
+        'Dicatat ke Pengeluaran',
+      if (p.note.isNotEmpty) p.note,
+    ];
+
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: iconColor.withValues(
+                alpha: AppColors.isDark(context) ? 0.14 : 0.10,
+              ),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              detail.isForgiven
+                  ? Icons.volunteer_activism_rounded
+                  : (detail.affectsWallet
+                        ? Icons.account_balance_wallet_rounded
+                        : Icons.check_circle_outline_rounded),
+              size: 20,
+              color: iconColor,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AmountText(
+                  amount: p.amount,
+                  type: isTheyOwe ? 'income' : 'expense',
+                  signed: true,
+                  style: tt.titleSmall,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subParts.join(' • '),
+                  style: tt.bodySmall?.copyWith(
+                    color: AppColors.textMuted(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (hasAttach)
+            IconButton(
+              tooltip: 'Lihat foto bukti',
+              icon: Icon(
+                Icons.image_outlined,
+                size: 20,
+                color: AppColors.accent(context),
+              ),
+              onPressed: () => showAttachmentViewerDialog(
+                context,
+                path: p.attachmentPath!,
+                caption:
+                    'Bukti Bayar ${item.person.name} (${CurrencyFormatter.format(p.amount)})',
+              ),
+            ),
+          IconButton(
+            tooltip: 'Hapus pembayaran',
+            icon: Icon(
+              Icons.delete_outline_rounded,
+              size: 20,
+              color: AppColors.textMuted(context),
+            ),
+            onPressed: onDelete,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoLine extends StatelessWidget {
+  const _InfoLine({required this.label, required this.value, this.valueColor});
+
+  final String label;
+  final String value;
+  final Color? valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 130,
+            width: 132,
             child: Text(
               label,
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              style: tt.bodySmall?.copyWith(
+                color: AppColors.textMuted(context),
+              ),
             ),
           ),
-          Expanded(child: Text(value, style: tt.bodyMedium)),
+          Expanded(
+            child: Text(
+              value,
+              style: tt.bodyMedium?.copyWith(color: valueColor),
+            ),
+          ),
         ],
       ),
     );

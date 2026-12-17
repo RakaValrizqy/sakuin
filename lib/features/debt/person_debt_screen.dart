@@ -7,6 +7,8 @@ import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
+import 'package:sakuin/core/widgets/empty_state.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/debt/batch_settle_debt_sheet.dart';
 import 'package:sakuin/features/debt/debt_detail_screen.dart';
 import 'package:sakuin/features/debt/debt_form_sheet.dart';
@@ -38,23 +40,29 @@ class PersonDebtScreen extends ConsumerWidget {
     final net = theyOwe - iOwe;
 
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
-
     final canOffset = iOwe > 0 && theyOwe > 0;
     final offsetableAmount = math.min(iOwe, theyOwe);
 
     String summaryLine;
+    String statusLabel;
+    Color statusColor;
     if (net > 0) {
-      summaryLine =
-          '${person.name} berutang ${CurrencyFormatter.format(net)} ke kamu';
+      summaryLine = '${person.name} berutang ke kamu';
+      statusLabel = 'Piutang';
+      statusColor = AppColors.income(context);
     } else if (net < 0) {
-      summaryLine =
-          'Kamu berutang ${CurrencyFormatter.format(net.abs())} ke ${person.name}';
+      summaryLine = 'Kamu berutang ke ${person.name}';
+      statusLabel = 'Hutang Saya';
+      statusColor = AppColors.expense(context);
     } else if (canOffset) {
       summaryLine =
-          'Saldo bersih impas (bisa potong silang ${CurrencyFormatter.format(offsetableAmount)})';
+          'Saldo bersih impas, bisa potong silang ${CurrencyFormatter.format(offsetableAmount)}';
+      statusLabel = 'Bisa Potong Silang';
+      statusColor = AppColors.accent(context);
     } else {
       summaryLine = 'Tidak ada sisa hutang aktif dengan ${person.name}';
+      statusLabel = 'Lunas';
+      statusColor = AppColors.income(context);
     }
 
     final openDebts = personDebts
@@ -92,123 +100,248 @@ class PersonDebtScreen extends ConsumerWidget {
         label: const Text('Catat Baru'),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
         children: [
-          Card(
-            color:
-                (net > 0
-                        ? AppColors.income(context)
-                        : (net < 0 ? AppColors.expense(context) : cs.primary))
-                    .withValues(alpha: 0.12),
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Saldo Bersih', style: tt.labelMedium),
-                  const SizedBox(height: 6),
-                  Text(summaryLine, style: tt.titleLarge),
-                  if (canOffset) ...[
-                    const SizedBox(height: 6),
+          NeobankCard(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
                     Text(
-                      'Piutang ${CurrencyFormatter.format(theyOwe)} • Hutang Saya ${CurrencyFormatter.format(iOwe)}',
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                  ],
-                  if (person.phone != null && person.phone!.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      person.phone!,
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                  ],
-                  if (canOffset) ...[
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: () =>
-                            showDebtOffsetSheet(context, person: person),
-                        icon: const Icon(
-                          Icons.compare_arrows_rounded,
-                          size: 18,
-                        ),
-                        label: Text(
-                          'Potong Silang / Imbangkan (${CurrencyFormatter.format(offsetableAmount)})',
-                        ),
+                      'Saldo Bersih',
+                      style: tt.labelMedium?.copyWith(
+                        color: AppColors.textMuted(context),
                       ),
                     ),
-                  ],
-                  if (openDebts.isNotEmpty) ...[
-                    SizedBox(height: canOffset ? 8 : 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.tonalIcon(
-                        onPressed: () => showBatchSettleDebtSheet(
-                          context,
-                          initialDirection: hasOpenIOwe ? 'i_owe' : 'they_owe',
-                          personId: person.id,
-                          personName: person.name,
-                        ),
-                        icon: const Icon(Icons.done_all_rounded, size: 18),
-                        label: Text(
-                          openDebts.length > 1
-                              ? 'Bayar / Lunasi Sekaligus (${openDebts.length} item)'
-                              : 'Bayar / Lunasi Sekarang',
-                        ),
-                      ),
+                    NeobankStatusPill(
+                      label: statusLabel,
+                      color: statusColor,
+                      showDot: true,
                     ),
                   ],
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text('Semua Catatan (${personDebts.length})', style: tt.titleMedium),
-          const SizedBox(height: 8),
-          for (final item in personDebts)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Card(
-                child: ListTile(
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => DebtDetailScreen(debtId: item.debt.id),
-                    ),
+                ),
+                const SizedBox(height: 8),
+                AmountText(
+                  amount: net.abs(),
+                  type: net > 0 ? 'income' : (net < 0 ? 'expense' : null),
+                  style: tt.headlineMedium,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  summaryLine,
+                  style: tt.bodyMedium?.copyWith(
+                    color: AppColors.textMuted(context),
                   ),
-                  title: Text(
-                    item.debt.note.isNotEmpty
-                        ? item.debt.note
-                        : (item.debt.direction == 'they_owe'
-                              ? 'Piutang dari ${person.name}'
-                              : 'Hutang ke ${person.name}'),
-                  ),
-                  subtitle: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                ),
+                if (person.phone != null && person.phone!.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Row(
                     children: [
-                      Text(
-                        '${item.debt.status == 'settled' ? 'Lunas' : 'Aktif'} • ${AppDateUtils.formatShortDate(DateTime.fromMillisecondsSinceEpoch(item.debt.createdAt).toLocal())}',
+                      Icon(
+                        Icons.phone_outlined,
+                        size: 15,
+                        color: AppColors.textMuted(context),
                       ),
-                      const SizedBox(height: 6),
-                      LinearProgressIndicator(
-                        value: item.progress,
-                        minHeight: 6,
-                        borderRadius: BorderRadius.circular(4),
+                      const SizedBox(width: 6),
+                      Text(
+                        person.phone!,
+                        style: tt.bodySmall?.copyWith(
+                          color: AppColors.textMuted(context),
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ],
                   ),
-                  trailing: AmountText(
-                    amount: item.remaining == 0
-                        ? item.debt.principal
-                        : item.remaining,
-                    type: item.debt.direction == 'they_owe'
-                        ? 'income'
-                        : 'expense',
+                ],
+                if (canOffset) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceSubtle(context),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.border(context)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Piutang',
+                                style: tt.labelSmall?.copyWith(
+                                  color: AppColors.textMuted(context),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              AmountText(
+                                amount: theyOwe,
+                                type: 'income',
+                                style: tt.titleSmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          width: 1,
+                          height: 28,
+                          margin: const EdgeInsets.symmetric(horizontal: 12),
+                          color: AppColors.border(context),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Hutang Saya',
+                                style: tt.labelSmall?.copyWith(
+                                  color: AppColors.textMuted(context),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              AmountText(
+                                amount: iOwe,
+                                type: 'expense',
+                                style: tt.titleSmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () =>
+                          showDebtOffsetSheet(context, person: person),
+                      icon: const Icon(Icons.compare_arrows_rounded, size: 18),
+                      label: Text(
+                        'Potong Silang (${CurrencyFormatter.format(offsetableAmount)})',
+                      ),
+                    ),
+                  ),
+                ],
+                if (openDebts.isNotEmpty) ...[
+                  SizedBox(height: canOffset ? 10 : 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.tonalIcon(
+                      onPressed: () => showBatchSettleDebtSheet(
+                        context,
+                        initialDirection: hasOpenIOwe ? 'i_owe' : 'they_owe',
+                        personId: person.id,
+                        personName: person.name,
+                      ),
+                      icon: const Icon(Icons.done_all_rounded, size: 18),
+                      label: Text(
+                        openDebts.length > 1
+                            ? 'Bayar Sekaligus (${openDebts.length} item)'
+                            : 'Bayar / Lunasi Sekarang',
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          NeobankSectionHeader(
+            title: 'Semua Catatan',
+            trailingLabel: '${personDebts.length} item',
+          ),
+          if (personDebts.isEmpty)
+            const EmptyState(
+              icon: Icons.handshake_outlined,
+              title: 'Belum ada catatan',
+              subtitle: 'Tambahkan catatan hutang atau piutang baru.',
+            )
+          else
+            NeobankGroupedCard(
+              children: [
+                for (final item in personDebts)
+                  _PersonDebtItemRow(item: item, person: person),
+              ],
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _PersonDebtItemRow extends StatelessWidget {
+  const _PersonDebtItemRow({required this.item, required this.person});
+
+  final DebtWithSummary item;
+  final Person person;
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final isTheyOwe = item.debt.direction == 'they_owe';
+    final isSettled = item.debt.status == 'settled';
+    final accent = isTheyOwe
+        ? AppColors.income(context)
+        : AppColors.expense(context);
+
+    return InkWell(
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => DebtDetailScreen(debtId: item.debt.id),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.debt.note.isNotEmpty
+                            ? item.debt.note
+                            : (isTheyOwe
+                                  ? 'Piutang dari ${person.name}'
+                                  : 'Hutang ke ${person.name}'),
+                        style: tt.titleSmall,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${isSettled ? 'Lunas' : (item.isOverdue ? 'Jatuh Tempo' : 'Aktif')} • ${AppDateUtils.formatShortDate(DateTime.fromMillisecondsSinceEpoch(item.debt.createdAt).toLocal())}',
+                        style: tt.bodySmall?.copyWith(
+                          color: item.isOverdue
+                              ? AppColors.expense(context)
+                              : AppColors.textMuted(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                AmountText(
+                  amount: item.remaining == 0
+                      ? item.debt.principal
+                      : item.remaining,
+                  type: isTheyOwe ? 'income' : 'expense',
+                  style: tt.titleSmall,
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            NeobankProgressBar(value: item.progress, height: 6, color: accent),
+          ],
+        ),
       ),
     );
   }

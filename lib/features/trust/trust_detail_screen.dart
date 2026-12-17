@@ -11,6 +11,7 @@ import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
 import 'package:sakuin/core/widgets/attachment_picker_card.dart';
 import 'package:sakuin/core/widgets/category_icon.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/core/widgets/nominal_shortcut_bar.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/debt/debt_detail_screen.dart';
@@ -43,7 +44,6 @@ class TrustDetailScreen extends ConsumerWidget {
     final pockets = ref.read(allActivePocketsProvider).valueOrNull ?? const [];
     final haptics = ref.read(settingsProvider).hapticsEnabled;
 
-    // Default dompet: dompet setoran titipan terakhir jika masih aktif
     final latestDepositWalletId = entries
         .where(
           (e) => e.entry.entryType == 'deposit' && e.entry.walletId != null,
@@ -57,7 +57,6 @@ class TrustDetailScreen extends ConsumerWidget {
         ? latestDepositWalletId
         : wallets.first.wallet.id;
 
-    // Default kategori: Hadiah jika ada, lalu kategori pemasukan pertama
     int? categoryId =
         incomeCats
             .where((c) => c.name.toLowerCase().contains('hadiah'))
@@ -85,12 +84,11 @@ class TrustDetailScreen extends ConsumerWidget {
           useSafeArea: true,
           builder: (ctx) => StatefulBuilder(
             builder: (ctx, setModalState) {
-              final cs = Theme.of(ctx).colorScheme;
               final tt = Theme.of(ctx).textTheme;
               return Padding(
                 padding: EdgeInsets.fromLTRB(
                   20,
-                  4,
+                  0,
                   20,
                   MediaQuery.of(ctx).viewInsets.bottom + 24,
                 ),
@@ -99,15 +97,22 @@ class TrustDetailScreen extends ConsumerWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Klaim Sisa Jadi Uang Saya', style: tt.titleLarge),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Sisa dana titipan (${CurrencyFormatter.format(summary.balance)}) yang diberikan ${summary.fund.ownerName} akan dicatat sebagai Pemasukan Pribadi & menambah Saldo Bebas Global. Saldo fisik dompet tetap (nol dobel hitung).',
-                        style: tt.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
+                      const NeobankSheetHeader(
+                        title: 'Klaim jadi Pemasukan',
+                        padding: EdgeInsets.fromLTRB(0, 4, 0, 14),
+                      ),
+                      NeobankCard(
+                        padding: const EdgeInsets.all(14),
+                        radius: 14,
+                        color: AppColors.surfaceSubtle(ctx),
+                        child: Text(
+                          'Sisa dana titipan (${CurrencyFormatter.format(summary.balance)}) yang diberikan ${summary.fund.ownerName} akan dicatat sebagai Pemasukan Pribadi & menambah Saldo Bebas Global. Saldo fisik dompet tetap.',
+                          style: tt.bodySmall?.copyWith(
+                            color: AppColors.textMuted(ctx),
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 16),
                       TextField(
                         controller: amountCtrl,
                         keyboardType: TextInputType.number,
@@ -133,7 +138,7 @@ class TrustDetailScreen extends ConsumerWidget {
                           prefixIcon: Icon(Icons.card_giftcard_rounded),
                         ),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       DropdownButtonFormField<int>(
                         initialValue: walletId,
                         decoration: const InputDecoration(
@@ -151,7 +156,7 @@ class TrustDetailScreen extends ConsumerWidget {
                         },
                       ),
                       if (incomeCats.isNotEmpty) ...[
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         DropdownButtonFormField<int?>(
                           initialValue: categoryId,
                           decoration: const InputDecoration(
@@ -167,7 +172,7 @@ class TrustDetailScreen extends ConsumerWidget {
                           onChanged: (v) => setModalState(() => categoryId = v),
                         ),
                       ],
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       TextField(
                         controller: noteCtrl,
                         textCapitalization: TextCapitalization.sentences,
@@ -176,63 +181,68 @@ class TrustDetailScreen extends ConsumerWidget {
                           hintText: 'Mis. Sisa uang liburan dikasih Bunda',
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: () async {
-                            final picked = await showDatePicker(
-                              context: ctx,
-                              initialDate: occurredAt,
-                              firstDate: DateTime(2020),
-                              lastDate: DateTime.now().add(
-                                const Duration(days: 365),
-                              ),
-                            );
-                            if (picked != null) {
-                              setModalState(() {
-                                occurredAt = DateTime(
-                                  picked.year,
-                                  picked.month,
-                                  picked.day,
-                                  occurredAt.hour,
-                                  occurredAt.minute,
-                                );
-                              });
-                            }
-                          },
-                          icon: const Icon(
-                            Icons.calendar_today_rounded,
-                            size: 16,
-                          ),
-                          label: Text(
-                            'Tanggal klaim: ${AppDateUtils.formatDayDate(occurredAt)}',
-                          ),
-                        ),
-                      ),
-                      if (pockets.isNotEmpty)
-                        CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          controlAffinity: ListTileControlAffinity.leading,
-                          title: const Text(
-                            'Bagi pemasukan ini per persentase (%) ke Pos Budget Global',
-                          ),
-                          value: splitPercentAfter,
-                          onChanged: (v) => setModalState(
-                            () => splitPercentAfter = v ?? false,
-                          ),
-                        ),
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        title: const Text(
-                          'Tandai Dana Titipan selesai jika sisa menjadi Rp 0',
-                        ),
-                        value: autoCloseIfZero,
-                        onChanged: (v) =>
-                            setModalState(() => autoCloseIfZero = v ?? true),
-                      ),
                       const SizedBox(height: 12),
+                      NeobankGroupedCard(
+                        radius: 16,
+                        children: [
+                          ListTile(
+                            leading: const Icon(
+                              Icons.calendar_today_rounded,
+                              size: 20,
+                            ),
+                            title: const Text('Tanggal klaim'),
+                            trailing: Text(
+                              AppDateUtils.formatDayDate(occurredAt),
+                              style: tt.bodyMedium?.copyWith(
+                                color: AppColors.textMuted(ctx),
+                              ),
+                            ),
+                            onTap: () async {
+                              final picked = await showDatePicker(
+                                context: ctx,
+                                initialDate: occurredAt,
+                                firstDate: DateTime(2020),
+                                lastDate: DateTime.now().add(
+                                  const Duration(days: 365),
+                                ),
+                              );
+                              if (picked != null) {
+                                setModalState(() {
+                                  occurredAt = DateTime(
+                                    picked.year,
+                                    picked.month,
+                                    picked.day,
+                                    occurredAt.hour,
+                                    occurredAt.minute,
+                                  );
+                                });
+                              }
+                            },
+                          ),
+                          if (pockets.isNotEmpty)
+                            CheckboxListTile(
+                              controlAffinity: ListTileControlAffinity.leading,
+                              title: const Text(
+                                'Bagi pemasukan ini per persentase (%) ke Pos Budget Global',
+                              ),
+                              value: splitPercentAfter,
+                              onChanged: (v) => setModalState(
+                                () => splitPercentAfter = v ?? false,
+                              ),
+                            ),
+                          CheckboxListTile(
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: const Text(
+                              'Tandai Dana Titipan selesai jika sisa menjadi Rp 0',
+                            ),
+                            value: autoCloseIfZero,
+                            onChanged: (v) => setModalState(
+                              () => autoCloseIfZero = v ?? true,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
                       SizedBox(
                         width: double.infinity,
                         child: FilledButton.icon(
@@ -279,8 +289,11 @@ class TrustDetailScreen extends ConsumerWidget {
                               ));
                             }
                           },
-                          icon: const Icon(Icons.volunteer_activism_rounded),
-                          label: const Text('Klaim Jadi Pemasukan Pribadi'),
+                          icon: const Icon(
+                            Icons.volunteer_activism_rounded,
+                            size: 18,
+                          ),
+                          label: const Text('Klaim jadi Pemasukan Pribadi'),
                         ),
                       ),
                     ],
@@ -336,7 +349,7 @@ class TrustDetailScreen extends ConsumerWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Jadikan Nombok Sebagai Piutang?'),
+        title: const Text('Alihkan Nombok ke Piutang?'),
         content: Text(
           'Kekurangan sebesar ${CurrencyFormatter.format(nombok)} akan dicatat sebagai Piutang kepada ${summary.fund.ownerName} (mereka berutang kepadamu) tanpa memotong saldo dompet dua kali, dan saldo Dana Titipan ini menjadi Rp 0 (Selesai).',
         ),
@@ -347,7 +360,7 @@ class TrustDetailScreen extends ConsumerWidget {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Jadikan Piutang'),
+            child: const Text('Alihkan ke Piutang'),
           ),
         ],
       ),
@@ -494,7 +507,6 @@ class TrustDetailScreen extends ConsumerWidget {
     final allFunds = ref.watch(allTrustFundsProvider).valueOrNull ?? const [];
     final summary = allFunds.where((f) => f.fund.id == fundId).firstOrNull;
     final entriesAsync = ref.watch(trustEntriesProvider(fundId));
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
 
     if (summary == null) {
@@ -575,144 +587,131 @@ class TrustDetailScreen extends ConsumerWidget {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 48),
         children: [
           // 1. Kartu Ringkasan Utama
-          Card(
-            color: isOverdrawn
-                ? AppColors.expenseContainer(context).withValues(alpha: 0.45)
-                : fundColor.withValues(alpha: 0.14),
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      CategoryIconBadge(
-                        iconKey: fund.icon,
-                        colorValue: fund.color,
-                        size: 44,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Milik ${fund.ownerName}',
-                              style: tt.labelLarge?.copyWith(
-                                color: cs.onSurfaceVariant,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            if (fund.note.isNotEmpty)
-                              Text(
-                                fund.note,
-                                style: tt.bodySmall?.copyWith(
-                                  color: cs.onSurfaceVariant,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isOverdrawn
-                              ? AppColors.expense(context)
-                              : (isClosed
-                                    ? cs.secondaryContainer
-                                    : cs.primaryContainer),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          isOverdrawn
-                              ? 'Nombok'
-                              : (isClosed ? 'Selesai' : 'Aktif'),
-                          style: tt.labelSmall?.copyWith(
-                            color: isOverdrawn
-                                ? Colors.white
-                                : (isClosed
-                                      ? cs.onSecondaryContainer
-                                      : cs.onPrimaryContainer),
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    isOverdrawn ? 'Nombok (Kurang)' : 'Sisa Dana Titipan',
-                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: 2),
-                  AmountText(
-                    amount: isOverdrawn
-                        ? summary.balance.abs()
-                        : summary.balance,
-                    type: isOverdrawn ? 'expense' : null,
-                    style: tt.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
+          NeobankCard(
+            padding: const EdgeInsets.all(20),
+            borderColor: isOverdrawn
+                ? AppColors.expense(context).withValues(alpha: 0.35)
+                : null,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    CategoryIconBadge(
+                      iconKey: fund.icon,
+                      colorValue: fund.color,
+                      size: 44,
                     ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Milik ${fund.ownerName}',
+                            style: tt.titleSmall,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (fund.note.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              fund.note,
+                              style: tt.bodySmall?.copyWith(
+                                color: AppColors.textMuted(context),
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    NeobankStatusPill(
+                      label: isOverdrawn
+                          ? 'Nombok'
+                          : (isClosed ? 'Selesai' : 'Aktif'),
+                      color: isOverdrawn
+                          ? AppColors.expense(context)
+                          : (isClosed
+                                ? AppColors.textMuted(context)
+                                : AppColors.accent(context)),
+                      showDot: true,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                NeobankStatusPill(
+                  label: 'Terpisah dari saldo pribadi',
+                  icon: Icons.shield_outlined,
+                  color: AppColors.textMuted(context),
+                  backgroundColor: AppColors.surfaceSubtle(context),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  isOverdrawn ? 'Nombok (Kurang)' : 'Sisa Dana Titipan',
+                  style: tt.labelMedium?.copyWith(
+                    color: AppColors.textMuted(context),
                   ),
-                  if (summary.depositTotal > 0) ...[
-                    const SizedBox(height: 10),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: spendRatio,
-                        minHeight: 7,
-                        backgroundColor: cs.surface.withValues(alpha: 0.6),
-                        color: isOverdrawn
-                            ? AppColors.expense(context)
-                            : fundColor,
+                ),
+                const SizedBox(height: 4),
+                AmountText(
+                  amount: isOverdrawn ? summary.balance.abs() : summary.balance,
+                  type: isOverdrawn ? 'expense' : null,
+                  style: tt.headlineMedium,
+                ),
+                if (summary.depositTotal > 0) ...[
+                  const SizedBox(height: 14),
+                  NeobankProgressBar(
+                    value: spendRatio,
+                    height: 6,
+                    color: isOverdrawn ? AppColors.expense(context) : fundColor,
+                  ),
+                ],
+                Divider(
+                  height: 28,
+                  thickness: 1,
+                  color: AppColors.border(context),
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _MiniMetric(
+                        label: 'Dana Masuk',
+                        amount: summary.depositTotal,
+                        color: AppColors.income(context),
+                      ),
+                    ),
+                    Expanded(
+                      child: _MiniMetric(
+                        label: 'Terpakai',
+                        amount: summary.spendTotal,
+                        color: AppColors.expense(context),
+                      ),
+                    ),
+                    Expanded(
+                      child: _MiniMetric(
+                        label: summary.convertDebtTotal > 0
+                            ? 'Ke Piutang'
+                            : 'Kembali/Klaim',
+                        amount: summary.convertDebtTotal > 0
+                            ? summary.convertDebtTotal
+                            : settledTotal,
+                        color: AppColors.transfer(context),
                       ),
                     ),
                   ],
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _MiniMetric(
-                          label: 'Dana Masuk',
-                          amount: summary.depositTotal,
-                          color: AppColors.income(context),
-                        ),
-                      ),
-                      Expanded(
-                        child: _MiniMetric(
-                          label: 'Terpakai',
-                          amount: summary.spendTotal,
-                          color: AppColors.expense(context),
-                        ),
-                      ),
-                      Expanded(
-                        child: _MiniMetric(
-                          label: summary.convertDebtTotal > 0
-                              ? 'Ke Piutang'
-                              : 'Kembali/Klaim',
-                          amount: summary.convertDebtTotal > 0
-                              ? summary.convertDebtTotal
-                              : settledTotal,
-                          color: AppColors.transfer(context),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
 
-          // 2. Tombol Catat Cepat (+ Dana Masuk & - Pemakaian)
+          // 2. Tombol Catat Cepat (Tambah Dana & Catat Pemakaian)
           Row(
             children: [
               Expanded(
@@ -723,11 +722,11 @@ class TrustDetailScreen extends ConsumerWidget {
                     initialEntryType: 'deposit',
                     lockEntryType: true,
                   ),
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('Dana Masuk'),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Tambah Dana'),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
                 child: FilledButton.icon(
                   onPressed: () => showRecordToTrustFundSheet(
@@ -736,144 +735,135 @@ class TrustDetailScreen extends ConsumerWidget {
                     initialEntryType: 'spend',
                     lockEntryType: true,
                   ),
-                  icon: const Icon(Icons.shopping_bag_outlined),
-                  label: const Text('Catat Pakai'),
+                  icon: const Icon(Icons.shopping_bag_outlined, size: 18),
+                  label: const Text('Catat Pemakaian'),
                 ),
               ),
             ],
           ),
 
-          // 3. Penyelesaian Sisa Dana (Opsional: Kembalikan / Klaim / Jadikan Piutang)
+          // 3. Penyelesaian Sisa Dana (Kembalikan Sisa / Klaim jadi Pemasukan / Alihkan Nombok ke Piutang)
           if (summary.balance > 0) ...[
-            const SizedBox(height: 14),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.auto_awesome_rounded,
-                          size: 18,
-                          color: cs.primary,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Selesaikan Sisa Dana (Opsional)',
-                          style: tt.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
+            const SizedBox(height: 16),
+            NeobankCard(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.task_alt_rounded,
+                        size: 18,
+                        color: AppColors.accent(context),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Selesaikan Sisa Dana (Opsional)',
+                        style: tt.titleSmall,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Jika acara sudah selesai dan ada sisa, kembalikan ke ${fund.ownerName} atau klaim jadi pemasukan pribadimu.',
+                    style: tt.bodySmall?.copyWith(
+                      color: AppColors.textMuted(context),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Jika acara sudah selesai dan ada sisa, kembalikan ke ${fund.ownerName} atau klaim jadi uang pribadimu (bisa langsung dibagi ke Pos Budget!).',
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => showRecordToTrustFundSheet(
-                              context,
-                              initialFundId: fund.id,
-                              initialEntryType: 'refund',
-                              initialAmount: summary.balance,
-                              initialTitle:
-                                  'Kembalikan sisa ke ${fund.ownerName}',
-                              lockEntryType: true,
-                            ),
-                            icon: const Icon(Icons.reply_rounded, size: 18),
-                            label: const Text('Kembalikan'),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => showRecordToTrustFundSheet(
+                            context,
+                            initialFundId: fund.id,
+                            initialEntryType: 'refund',
+                            initialAmount: summary.balance,
+                            initialTitle:
+                                'Kembalikan sisa ke ${fund.ownerName}',
+                            lockEntryType: true,
                           ),
+                          icon: const Icon(Icons.reply_rounded, size: 17),
+                          label: const Text('Kembalikan Sisa'),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: FilledButton.tonalIcon(
-                            onPressed: () =>
-                                _showClaimSheet(context, ref, summary, entries),
-                            icon: const Icon(
-                              Icons.volunteer_activism_rounded,
-                              size: 18,
-                            ),
-                            label: const Text('Klaim Jadi Uangku'),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          onPressed: () =>
+                              _showClaimSheet(context, ref, summary, entries),
+                          icon: const Icon(
+                            Icons.volunteer_activism_rounded,
+                            size: 17,
                           ),
+                          label: const Text('Klaim jadi Pemasukan'),
                         ),
-                      ],
-                    ),
-                  ],
-                ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ] else if (summary.balance < 0) ...[
-            const SizedBox(height: 14),
-            Card(
-              color: AppColors.warningContainer(context)
-                  .withValues(alpha: 0.55),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.warning_amber_rounded,
-                          color: AppColors.warning(context),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Kamu nombok ${CurrencyFormatter.format(summary.balance.abs())}',
-                            style: tt.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+            const SizedBox(height: 16),
+            NeobankCard(
+              padding: const EdgeInsets.all(16),
+              borderColor: AppColors.warning(context).withValues(alpha: 0.4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 20,
+                        color: AppColors.warning(context),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Kamu nombok ${CurrencyFormatter.format(summary.balance.abs())}',
+                          style: tt.titleSmall?.copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Pemakaian melebihi dana titipan masuk. Kamu bisa catat tambahan dana masuk saat diganti, atau langsung alihkan ke Piutang ${fund.ownerName}.',
-                      style: tt.bodySmall,
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: () =>
-                            _convertOverdrawToDebt(context, ref, summary),
-                        icon: const Icon(Icons.handshake_outlined),
-                        label: Text('Jadikan Piutang ke ${fund.ownerName}'),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Pemakaian melebihi dana titipan masuk. Catat tambahan dana masuk saat diganti, atau alihkan ke Piutang ${fund.ownerName}.',
+                    style: tt.bodySmall?.copyWith(
+                      color: AppColors.textMuted(context),
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () =>
+                          _convertOverdrawToDebt(context, ref, summary),
+                      icon: const Icon(Icons.handshake_outlined, size: 18),
+                      label: const Text('Alihkan Nombok ke Piutang'),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
 
           // 4. Riwayat Mutasi Dana Titipan
-          const SizedBox(height: 18),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Riwayat Mutasi (${entries.length})', style: tt.titleMedium),
-              if (entries.isNotEmpty)
-                TextButton.icon(
-                  onPressed: () => ref
+          NeobankSectionHeader(
+            title: 'Riwayat Mutasi (${entries.length})',
+            trailingLabel: entries.isNotEmpty ? 'Kirim Rekap' : null,
+            onTrailingTap: entries.isNotEmpty
+                ? () => ref
                       .read(trustActionsProvider)
-                      .shareReport(summary, entries),
-                  icon: const Icon(Icons.share_outlined, size: 16),
-                  label: const Text('Kirim Rekap'),
-                ),
-            ],
+                      .shareReport(summary, entries)
+                : null,
           ),
-          const SizedBox(height: 6),
           entriesAsync.when(
             loading: () => const Padding(
               padding: EdgeInsets.all(24),
@@ -882,37 +872,30 @@ class TrustDetailScreen extends ConsumerWidget {
             error: (e, _) => Text('Gagal memuat riwayat: $e'),
             data: (list) {
               if (list.isEmpty) {
-                return Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Center(
-                      child: Text(
-                        'Belum ada catatan mutasi. Ketuk "Dana Masuk" saat uang ditransfer, lalu "Catat Pakai" setiap dibelanjakan.',
-                        textAlign: TextAlign.center,
-                        style: tt.bodyMedium?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
+                return NeobankCard(
+                  padding: const EdgeInsets.all(24),
+                  child: Center(
+                    child: Text(
+                      'Belum ada catatan mutasi. Ketuk "Tambah Dana" saat uang ditransfer, lalu "Catat Pemakaian" setiap dibelanjakan.',
+                      textAlign: TextAlign.center,
+                      style: tt.bodyMedium?.copyWith(
+                        color: AppColors.textMuted(context),
                       ),
                     ),
                   ),
                 );
               }
-              return Card(
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  children: [
-                    for (var i = 0; i < list.length; i++) ...[
-                      if (i > 0) const Divider(height: 1),
-                      _TrustEntryTile(
-                        detail: list[i],
-                        icon: _iconForEntryType(list[i].entry.entryType),
-                        typeLabel: _labelForEntryType(list[i].entry.entryType),
-                        onDelete: () =>
-                            _confirmDeleteEntry(context, ref, list[i]),
-                      ),
-                    ],
-                  ],
-                ),
+              return NeobankGroupedCard(
+                dividerIndent: 68,
+                children: [
+                  for (final detail in list)
+                    _TrustEntryTile(
+                      detail: detail,
+                      icon: _iconForEntryType(detail.entry.entryType),
+                      typeLabel: _labelForEntryType(detail.entry.entryType),
+                      onDelete: () => _confirmDeleteEntry(context, ref, detail),
+                    ),
+                ],
               );
             },
           ),
@@ -936,17 +919,18 @@ class _MiniMetric extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
-        const SizedBox(height: 2),
+        Text(
+          label,
+          style: tt.labelSmall?.copyWith(color: AppColors.textMuted(context)),
+        ),
+        const SizedBox(height: 4),
         Text(
           CurrencyFormatter.formatCompact(amount),
           style: tt.titleSmall?.copyWith(
             color: color,
-            fontWeight: FontWeight.w700,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
@@ -971,7 +955,6 @@ class _TrustEntryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final e = detail.entry;
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final isPositive = detail.fundDelta >= 0;
 
@@ -987,7 +970,7 @@ class _TrustEntryTile extends StatelessWidget {
         accent = AppColors.transfer(context);
         break;
       case 'claim':
-        accent = cs.primary;
+        accent = AppColors.accent(context);
         break;
       default:
         accent = AppColors.warning(context);
@@ -1008,7 +991,7 @@ class _TrustEntryTile extends StatelessWidget {
     final hasAttachment =
         e.attachmentPath != null && e.attachmentPath!.trim().isNotEmpty;
 
-    return ListTile(
+    return InkWell(
       onTap: hasAttachment
           ? () => showAttachmentViewerDialog(
               context,
@@ -1016,63 +999,89 @@ class _TrustEntryTile extends StatelessWidget {
               caption: e.title,
             )
           : null,
-      leading: CircleAvatar(
-        backgroundColor: accent.withValues(alpha: 0.14),
-        child: Icon(icon, color: accent, size: 20),
-      ),
-      title: Row(
-        children: [
-          Expanded(
-            child: Text(
-              e.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: accent.withValues(
+                  alpha: AppColors.isDark(context) ? 0.14 : 0.10,
+                ),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              alignment: Alignment.center,
+              child: Icon(icon, color: accent, size: 19),
             ),
-          ),
-          if (hasAttachment) ...[
-            const SizedBox(width: 4),
-            Icon(Icons.attach_file_rounded, size: 15, color: cs.primary),
-          ],
-        ],
-      ),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            subParts.join(' • '),
-            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-          ),
-          if (e.note.isNotEmpty)
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          e.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tt.titleSmall,
+                        ),
+                      ),
+                      if (hasAttachment) ...[
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.attach_file_rounded,
+                          size: 15,
+                          color: AppColors.accent(context),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subParts.join(' • '),
+                    style: tt.bodySmall?.copyWith(
+                      color: AppColors.textMuted(context),
+                    ),
+                  ),
+                  if (e.note.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      e.note,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tt.labelSmall?.copyWith(
+                        color: AppColors.textMuted(context),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
             Text(
-              e.note,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+              '${isPositive ? '+' : '-'}${CurrencyFormatter.format(e.amount)}',
+              style: tt.titleSmall?.copyWith(
+                color: accent,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
-        ],
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '${isPositive ? '+' : '-'}${CurrencyFormatter.format(e.amount)}',
-            style: tt.titleSmall?.copyWith(
-              color: accent,
-              fontWeight: FontWeight.w700,
-              fontFeatures: const [FontFeature.tabularFigures()],
+            IconButton(
+              tooltip: 'Hapus',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                size: 18,
+                color: AppColors.textMuted(context),
+              ),
+              onPressed: onDelete,
             ),
-          ),
-          IconButton(
-            tooltip: 'Hapus',
-            icon: Icon(
-              Icons.delete_outline_rounded,
-              size: 18,
-              color: cs.onSurfaceVariant,
-            ),
-            onPressed: onDelete,
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

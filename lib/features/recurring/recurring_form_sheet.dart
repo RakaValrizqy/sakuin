@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sakuin/core/constants/app_colors.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/utils/amount_parser.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/recurring/recurring_service.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
@@ -127,127 +129,153 @@ class _RecurringFormSheetState extends ConsumerState<RecurringFormSheet> {
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              widget.existing == null
+            NeobankSheetHeader(
+              title: widget.existing == null
                   ? 'Tambah Transaksi Berulang'
                   : 'Edit Transaksi Berulang',
-              style: tt.headlineSmall,
+              subtitle: 'Jadwalkan pencatatan rutin secara otomatis',
+              showDivider: true,
             ),
-            const SizedBox(height: 14),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'expense', label: Text('Pengeluaran')),
-                ButtonSegment(value: 'income', label: Text('Pemasukan')),
-              ],
-              selected: {_type},
-              onSelectionChanged: (s) => setState(() {
-                _type = s.first;
-                _categoryId = null;
-              }),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _titleCtrl,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Nama transaksi rutin',
-                hintText: 'Contoh: Gaji Bulanan, Internet, Cicilan Motor',
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _amountCtrl,
-              keyboardType: TextInputType.number,
-              inputFormatters: [ThousandsSeparatorInputFormatter()],
-              decoration: const InputDecoration(
-                labelText: 'Nominal',
-                prefixText: 'Rp ',
-                hintText: '350.000',
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text('Frekuensi', style: tt.labelMedium),
-            const SizedBox(height: 8),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'daily', label: Text('Harian')),
-                ButtonSegment(value: 'weekly', label: Text('Mingguan')),
-                ButtonSegment(value: 'monthly', label: Text('Bulanan')),
-              ],
-              selected: {_frequency},
-              onSelectionChanged: (s) => setState(() => _frequency = s.first),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<int>(
-              key: ValueKey('rec_cat_${_type}_$_categoryId'),
-              initialValue: _categoryId,
-              decoration: const InputDecoration(labelText: 'Kategori'),
-              items: [
-                for (final c in categories)
-                  DropdownMenuItem(value: c.id, child: Text(c.name)),
-              ],
-              onChanged: (v) => setState(() => _categoryId = v),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<int>(
-              key: ValueKey('rec_wallet_$_walletId'),
-              initialValue: _walletId,
-              decoration: const InputDecoration(labelText: 'Dompet'),
-              items: [
-                for (final wb in wallets)
-                  DropdownMenuItem(
-                    value: wb.wallet.id,
-                    child: Text(wb.wallet.name),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(
+                          value: 'expense',
+                          label: Text('Pengeluaran'),
+                        ),
+                        ButtonSegment(
+                          value: 'income',
+                          label: Text('Pemasukan'),
+                        ),
+                      ],
+                      selected: {_type},
+                      onSelectionChanged: (s) => setState(() {
+                        _type = s.first;
+                        _categoryId = null;
+                      }),
+                    ),
                   ),
-              ],
-              onChanged: (v) => setState(() => _walletId = v),
-            ),
-            const SizedBox(height: 8),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.event_repeat_rounded),
-              title: const Text('Jatuh tempo berikutnya'),
-              trailing: Text(
-                AppDateUtils.formatShortDate(_nextDue),
-                style: tt.titleSmall,
-              ),
-              onTap: () async {
-                final picked = await showDatePicker(
-                  context: context,
-                  initialDate: _nextDue,
-                  firstDate: DateTime(2020),
-                  lastDate: DateTime(2100),
-                );
-                if (picked != null) setState(() => _nextDue = picked);
-              },
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Catat otomatis saat jatuh tempo'),
-              subtitle: const Text(
-                'Jika mati, aplikasi akan meminta konfirmasi sebelum mencatat',
-              ),
-              value: _autoCreate,
-              onChanged: (v) => setState(() => _autoCreate = v),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _noteCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Catatan (opsional)',
-              ),
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: _saving ? null : _save,
-                child: const Text('Simpan Aturan'),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _titleCtrl,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      labelText: 'Nama transaksi rutin',
+                      hintText: 'Contoh: Gaji Bulanan, Internet, Cicilan Motor',
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _amountCtrl,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [ThousandsSeparatorInputFormatter()],
+                    decoration: const InputDecoration(
+                      labelText: 'Nominal',
+                      prefixText: 'Rp ',
+                      hintText: '350.000',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text('Frekuensi', style: tt.labelMedium),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(value: 'daily', label: Text('Harian')),
+                        ButtonSegment(value: 'weekly', label: Text('Mingguan')),
+                        ButtonSegment(value: 'monthly', label: Text('Bulanan')),
+                      ],
+                      selected: {_frequency},
+                      onSelectionChanged: (s) =>
+                          setState(() => _frequency = s.first),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<int>(
+                    key: ValueKey('rec_cat_${_type}_$_categoryId'),
+                    initialValue: _categoryId,
+                    decoration: const InputDecoration(labelText: 'Kategori'),
+                    items: [
+                      for (final c in categories)
+                        DropdownMenuItem(value: c.id, child: Text(c.name)),
+                    ],
+                    onChanged: (v) => setState(() => _categoryId = v),
+                  ),
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<int>(
+                    key: ValueKey('rec_wallet_$_walletId'),
+                    initialValue: _walletId,
+                    decoration: const InputDecoration(labelText: 'Dompet'),
+                    items: [
+                      for (final wb in wallets)
+                        DropdownMenuItem(
+                          value: wb.wallet.id,
+                          child: Text(wb.wallet.name),
+                        ),
+                    ],
+                    onChanged: (v) => setState(() => _walletId = v),
+                  ),
+                  const SizedBox(height: 16),
+                  NeobankGroupedCard(
+                    color: AppColors.surfaceSubtle(context),
+                    radius: 16,
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.event_repeat_rounded),
+                        title: const Text('Jatuh tempo berikutnya'),
+                        trailing: NeobankStatusPill(
+                          label: AppDateUtils.formatShortDate(_nextDue),
+                        ),
+                        onTap: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: _nextDue,
+                            firstDate: DateTime(2020),
+                            lastDate: DateTime(2100),
+                          );
+                          if (picked != null) {
+                            setState(() => _nextDue = picked);
+                          }
+                        },
+                      ),
+                      SwitchListTile(
+                        title: const Text('Catat otomatis saat jatuh tempo'),
+                        subtitle: const Text(
+                          'Jika mati, aplikasi meminta konfirmasi sebelum mencatat',
+                        ),
+                        value: _autoCreate,
+                        onChanged: (v) => setState(() => _autoCreate = v),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _noteCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Catatan (opsional)',
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: _saving ? null : _save,
+                      child: const Text('Simpan Aturan'),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

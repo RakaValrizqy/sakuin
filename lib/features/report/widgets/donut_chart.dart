@@ -1,11 +1,12 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:sakuin/core/constants/app_colors.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 
 /// Grafik Donut kustom ringan (`CustomPainter` + `RepaintBoundary`)
-/// dengan dukungan ketuk pada potongan untuk drill-down kategori.
+/// bergaya Neobank Modern dengan dukungan ketuk potongan untuk drill-down kategori.
 class CategoryDonutChart extends StatelessWidget {
   const CategoryDonutChart({
     super.key,
@@ -49,11 +50,11 @@ class CategoryDonutChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final isDark = AppColors.isDark(context);
 
     return SizedBox(
-      height: 210,
-      width: 210,
+      height: 204,
+      width: 204,
       child: LayoutBuilder(
         builder: (ctx, constraints) {
           final size = Size(constraints.maxWidth, constraints.maxHeight);
@@ -69,29 +70,32 @@ class CategoryDonutChart extends StatelessWidget {
                       items: items,
                       total: total,
                       selectedCategoryId: selectedCategoryId,
-                      emptyColor: cs.surfaceContainerHighest,
+                      emptyColor: AppColors.surfaceSubtle(context),
+                      isDark: isDark,
                     ),
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  padding: const EdgeInsets.symmetric(horizontal: 32),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
                         centerLabel,
                         style: tt.labelSmall?.copyWith(
-                          color: cs.onSurfaceVariant,
+                          color: AppColors.textMuted(context),
                         ),
                         textAlign: TextAlign.center,
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 4),
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
                           CurrencyFormatter.formatCompact(total),
                           style: tt.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary(context),
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),
@@ -113,18 +117,28 @@ class _DonutPainter extends CustomPainter {
     required this.total,
     required this.selectedCategoryId,
     required this.emptyColor,
+    required this.isDark,
   });
 
   final List<CategoryAggregate> items;
   final int total;
   final int? selectedCategoryId;
   final Color emptyColor;
+  final bool isDark;
+
+  Color _tonedColor(int colorValue) {
+    final base = Color(colorValue);
+    if (isDark && base.computeLuminance() < 0.14) {
+      return Color.lerp(base, Colors.white, 0.24) ?? base;
+    }
+    return base;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = math.min(size.width, size.height) / 2 - 14;
-    const strokeWidth = 28.0;
+    const strokeWidth = 22.0;
 
     if (items.isEmpty || total <= 0) {
       final paint = Paint()
@@ -136,20 +150,27 @@ class _DonutPainter extends CustomPainter {
     }
 
     var startAngle = -math.pi / 2;
-    final gap = items.length > 1 ? 0.025 : 0.0;
+    final gap = items.length > 1 ? 0.03 : 0.0;
+    final hasSelection =
+        selectedCategoryId != null &&
+        items.any((e) => e.categoryId == selectedCategoryId);
 
     for (final item in items) {
       final sweep = (item.total / total) * math.pi * 2;
-      final isSelected =
-          selectedCategoryId != null && item.categoryId == selectedCategoryId;
+      final isSelected = hasSelection && item.categoryId == selectedCategoryId;
+      final baseColor = _tonedColor(item.color);
+      final sliceColor = hasSelection && !isSelected
+          ? baseColor.withValues(alpha: 0.42)
+          : baseColor;
+
       final paint = Paint()
-        ..color = Color(item.color)
+        ..color = sliceColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? strokeWidth + 6 : strokeWidth
+        ..strokeWidth = isSelected ? strokeWidth + 5 : strokeWidth
         ..strokeCap = StrokeCap.butt;
 
       final rect = Rect.fromCircle(center: center, radius: radius);
-      final drawSweep = math.max(0.01, sweep - gap);
+      final drawSweep = math.max(0.012, sweep - gap);
       canvas.drawArc(rect, startAngle + gap / 2, drawSweep, false, paint);
       startAngle += sweep;
     }
@@ -159,5 +180,7 @@ class _DonutPainter extends CustomPainter {
   bool shouldRepaint(covariant _DonutPainter oldDelegate) =>
       oldDelegate.items != items ||
       oldDelegate.total != total ||
-      oldDelegate.selectedCategoryId != selectedCategoryId;
+      oldDelegate.selectedCategoryId != selectedCategoryId ||
+      oldDelegate.emptyColor != emptyColor ||
+      oldDelegate.isDark != isDark;
 }

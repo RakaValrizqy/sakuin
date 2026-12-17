@@ -9,6 +9,7 @@ import 'package:sakuin/core/services/settings_service.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
@@ -178,8 +179,8 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
       if (mounted) {
         Navigator.of(context).pop(true);
         final msg = settledRemainderAmount > 0
-            ? 'Potong silang ${CurrencyFormatter.format(result.offsetAmount)} & lunasi selisih ${CurrencyFormatter.format(settledRemainderAmount)} berhasil!'
-            : 'Potong silang ${CurrencyFormatter.format(result.offsetAmount)} berhasil!';
+            ? 'Potong silang ${CurrencyFormatter.format(result.offsetAmount)} & lunasi selisih ${CurrencyFormatter.format(settledRemainderAmount)} berhasil'
+            : 'Potong silang ${CurrencyFormatter.format(result.offsetAmount)} berhasil';
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(msg)));
       }
@@ -203,7 +204,6 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
     required int selectedTotal,
   }) {
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
     final accent = isTheyOwe
         ? AppColors.income(context)
         : AppColors.expense(context);
@@ -221,7 +221,7 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
             Expanded(
               child: Text(
                 '$title ($selectedCount/${items.length})',
-                style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                style: tt.titleSmall,
               ),
             ),
             if (items.length > 1)
@@ -245,83 +245,71 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                 CurrencyFormatter.format(selectedTotal),
                 style: tt.labelLarge?.copyWith(
                   color: accent,
-                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
           ],
         ),
-        const SizedBox(height: 4),
-        Container(
-          decoration: BoxDecoration(
-            border: Border.all(color: cs.outlineVariant),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Column(
-            children: [
-              for (var i = 0; i < items.length; i++) ...[
-                if (i > 0) const Divider(height: 1),
-                Builder(
-                  builder: (_) {
-                    final item = items[i];
-                    final checked = selectedIds.contains(item.debt.id);
-                    return CheckboxListTile(
-                      value: checked,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      onChanged: (v) {
-                        setState(() {
-                          if (v == true) {
-                            selectedIds.add(item.debt.id);
-                          } else {
-                            selectedIds.remove(item.debt.id);
-                          }
-                        });
-                      },
-                      title: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              item.debt.note.isNotEmpty
-                                  ? item.debt.note
-                                  : (isTheyOwe
-                                        ? 'Piutang dari ${widget.person.name}'
-                                        : 'Hutang ke ${widget.person.name}'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: tt.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            CurrencyFormatter.format(item.remaining),
-                            style: tt.labelLarge?.copyWith(
-                              color: accent,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                      subtitle: Text(
-                        AppDateUtils.formatShortDate(
-                          DateTime.fromMillisecondsSinceEpoch(
-                            item.debt.createdAt,
-                          ).toLocal(),
-                        ),
-                        style: tt.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    );
-                  },
+        const SizedBox(height: 6),
+        NeobankGroupedCard(
+          radius: 16,
+          dividerIndent: 12,
+          dividerEndIndent: 12,
+          children: [
+            for (final item in items)
+              CheckboxListTile(
+                value: selectedIds.contains(item.debt.id),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 2,
                 ),
-              ],
-            ],
-          ),
+                onChanged: (v) {
+                  setState(() {
+                    if (v == true) {
+                      selectedIds.add(item.debt.id);
+                    } else {
+                      selectedIds.remove(item.debt.id);
+                    }
+                  });
+                },
+                title: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        item.debt.note.isNotEmpty
+                            ? item.debt.note
+                            : (isTheyOwe
+                                  ? 'Piutang dari ${widget.person.name}'
+                                  : 'Hutang ke ${widget.person.name}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tt.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      CurrencyFormatter.format(item.remaining),
+                      style: tt.labelLarge?.copyWith(
+                        color: accent,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+                subtitle: Text(
+                  AppDateUtils.formatShortDate(
+                    DateTime.fromMillisecondsSinceEpoch(item.debt.createdAt)
+                        .toLocal(),
+                  ),
+                  style: tt.bodySmall?.copyWith(
+                    color: AppColors.textMuted(context),
+                  ),
+                ),
+              ),
+          ],
         ),
       ],
     );
@@ -336,7 +324,6 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
     final expenseCategories =
         ref.watch(expenseCategoriesProvider).valueOrNull ?? const [];
 
-    // Inisialisasi dompet & kategori default sekali
     if (_settleWalletId == null && wallets.isNotEmpty) {
       _settleWalletId = wallets.first.wallet.id;
     }
@@ -374,7 +361,6 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
         .where((d) => d.debt.direction == 'i_owe')
         .toList();
 
-    // Default semua item aktif terpilih saat sheet pertama dibuka
     if (!_initializedSelection &&
         (theyOweDebts.isNotEmpty || iOweDebts.isNotEmpty)) {
       _initializedSelection = true;
@@ -408,15 +394,14 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
         .firstOrNull;
 
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
 
     String netSummaryText;
     Color netSummaryColor;
     if (offsetAmount <= 0) {
       netSummaryText = 'Pilih minimal 1 piutang & 1 hutang saya';
-      netSummaryColor = cs.onSurfaceVariant;
+      netSummaryColor = AppColors.textMuted(context);
     } else if (remainder == 0) {
-      netSummaryText = 'Impas Rp 0!';
+      netSummaryText = 'Impas Rp 0';
       netSummaryColor = AppColors.income(context);
     } else if (theyOweMore) {
       netSummaryText =
@@ -433,33 +418,29 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Potong Silang • ${widget.person.name}', style: tt.titleLarge),
-            const SizedBox(height: 4),
-            Text(
-              'Imbangkan piutang dan hutang saya dengan ${widget.person.name} secara otomatis tanpa mengubah saldo dompet fisik.',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            NeobankSheetHeader(
+              title: 'Potong Silang • ${widget.person.name}',
+              subtitle: 'Imbangkan piutang dan hutang saya secara otomatis tanpa mengubah saldo dompet fisik.',
+              padding: const EdgeInsets.fromLTRB(0, 4, 0, 14),
             ),
-            const SizedBox(height: 14),
             if (!canOffset)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(14),
-                ),
+              NeobankCard(
+                padding: const EdgeInsets.all(20),
+                radius: 16,
+                color: AppColors.surfaceSubtle(context),
                 child: Text(
                   'Potong silang memerlukan minimal 1 piutang aktif dan 1 hutang aktif dengan ${widget.person.name}.',
-                  style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                  style: tt.bodyMedium?.copyWith(
+                    color: AppColors.textMuted(context),
+                  ),
                 ),
               )
             else ...[
-              // Daftar Piutang (they_owe)
               _buildDebtSection(
                 context: context,
                 title: 'Piutang dari ${widget.person.name}',
@@ -468,9 +449,7 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                 selectedIds: _selectedTheyOweIds,
                 selectedTotal: selectedTheyOweTotal,
               ),
-              const SizedBox(height: 12),
-
-              // Daftar Hutang Saya (i_owe)
+              const SizedBox(height: 16),
               _buildDebtSection(
                 context: context,
                 title: 'Hutang Saya ke ${widget.person.name}',
@@ -479,17 +458,13 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                 selectedIds: _selectedIOweIds,
                 selectedTotal: selectedIOweTotal,
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
 
               // Live Summary Card
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: cs.primaryContainer.withValues(alpha: 0.35),
-                  border: Border.all(color: cs.primary.withValues(alpha: 0.28)),
-                  borderRadius: BorderRadius.circular(14),
-                ),
+              NeobankCard(
+                padding: const EdgeInsets.all(16),
+                radius: 16,
+                color: AppColors.surfaceSubtle(context),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -500,9 +475,9 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Total Piutang Terpilih',
+                                'Piutang Terpilih',
                                 style: tt.labelSmall?.copyWith(
-                                  color: cs.onSurfaceVariant,
+                                  color: AppColors.textMuted(context),
                                 ),
                               ),
                               const SizedBox(height: 2),
@@ -510,7 +485,9 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                                 CurrencyFormatter.format(selectedTheyOweTotal),
                                 style: tt.titleSmall?.copyWith(
                                   color: AppColors.income(context),
-                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                               ),
                             ],
@@ -518,7 +495,7 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                         ),
                         Icon(
                           Icons.compare_arrows_rounded,
-                          color: cs.primary,
+                          color: AppColors.accent(context),
                           size: 20,
                         ),
                         Expanded(
@@ -526,9 +503,9 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               Text(
-                                'Total Hutang Saya',
+                                'Hutang Saya',
                                 style: tt.labelSmall?.copyWith(
-                                  color: cs.onSurfaceVariant,
+                                  color: AppColors.textMuted(context),
                                 ),
                               ),
                               const SizedBox(height: 2),
@@ -536,7 +513,9 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                                 CurrencyFormatter.format(selectedIOweTotal),
                                 style: tt.titleSmall?.copyWith(
                                   color: AppColors.expense(context),
-                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                               ),
                             ],
@@ -544,24 +523,20 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                         ),
                       ],
                     ),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 10),
-                      child: Divider(height: 1),
+                    Divider(
+                      height: 24,
+                      thickness: 1,
+                      color: AppColors.border(context),
                     ),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          'Nilai Potong Silang',
-                          style: tt.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                        Text('Nilai Potong Silang', style: tt.titleSmall),
                         Text(
                           CurrencyFormatter.format(offsetAmount),
                           style: tt.titleMedium?.copyWith(
-                            color: cs.primary,
-                            fontWeight: FontWeight.w800,
+                            color: AppColors.accent(context),
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ],
@@ -573,7 +548,7 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                         Text(
                           'Sisa Bersih: ',
                           style: tt.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
+                            color: AppColors.textMuted(context),
                           ),
                         ),
                         Expanded(
@@ -581,7 +556,10 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                             netSummaryText,
                             style: tt.bodySmall?.copyWith(
                               color: netSummaryColor,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                         ),
@@ -590,27 +568,30 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                   ],
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
 
               // Switch Catat Hutang Saya sebagai Pengeluaran (dompet tetap)
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'Catat Hutang Saya sebagai Pengeluaran (dompet tetap)',
+              NeobankCard(
+                padding: EdgeInsets.zero,
+                radius: 16,
+                child: SwitchListTile(
+                  title: const Text(
+                    'Catat Hutang Saya sebagai Pengeluaran (dompet tetap)',
+                  ),
+                  subtitle: Text(
+                    wallets.isEmpty
+                        ? 'Tambahkan dompet terlebih dahulu untuk mencatat ke Laporan Pengeluaran.'
+                        : 'Saldo fisik dompet tidak berubah, sementara Laporan Pengeluaran mencatat belanja ${CurrencyFormatter.format(offsetAmount)}.',
+                  ),
+                  value: _recordIOweAsExpense && wallets.isNotEmpty,
+                  onChanged: wallets.isEmpty
+                      ? null
+                      : (v) => setState(() => _recordIOweAsExpense = v),
                 ),
-                subtitle: Text(
-                  wallets.isEmpty
-                      ? 'Tambahkan dompet terlebih dahulu untuk mencatat ke Laporan Pengeluaran.'
-                      : 'Saldo fisik dompet tidak berubah (0 perubahan), sementara Laporan Pengeluaran mencatat belanja ${CurrencyFormatter.format(offsetAmount)} agar laporan akurat.',
-                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
-                value: _recordIOweAsExpense && wallets.isNotEmpty,
-                onChanged: wallets.isEmpty
-                    ? null
-                    : (v) => setState(() => _recordIOweAsExpense = v),
               ),
               if (_recordIOweAsExpense && wallets.isNotEmpty) ...[
                 if (expenseCategories.isNotEmpty) ...[
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<int>(
                     key: ValueKey('offset_exp_cat_$_expenseCategoryId'),
                     initialValue: _expenseCategoryId,
@@ -623,9 +604,9 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                     ],
                     onChanged: (v) => setState(() => _expenseCategoryId = v),
                   ),
-                  const SizedBox(height: 10),
                 ],
                 if (pockets.isNotEmpty) ...[
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<int?>(
                     key: ValueKey('offset_exp_pocket_$_expensePocketId'),
                     initialValue: _expensePocketId,
@@ -647,32 +628,34 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                     ],
                     onChanged: (v) => setState(() => _expensePocketId = v),
                   ),
-                  const SizedBox(height: 8),
                 ],
               ],
 
               // Opsi sekaligus lunasi selisih bila remainder > 0
               if (remainder > 0 && offsetAmount > 0) ...[
-                const Divider(height: 16),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    'Sekaligus lunasi selisih ${CurrencyFormatter.format(remainder)} sekarang',
+                const SizedBox(height: 12),
+                NeobankCard(
+                  padding: EdgeInsets.zero,
+                  radius: 16,
+                  child: SwitchListTile(
+                    title: Text(
+                      'Sekaligus lunasi selisih ${CurrencyFormatter.format(remainder)} sekarang',
+                    ),
+                    subtitle: Text(
+                      wallets.isEmpty
+                          ? 'Tambahkan dompet terlebih dahulu untuk melunasi selisih.'
+                          : (theyOweMore
+                                ? '${widget.person.name} melunasi sisa ${CurrencyFormatter.format(remainder)} masuk ke dompet pilihan.'
+                                : 'Kamu membayar sisa ${CurrencyFormatter.format(remainder)} ke ${widget.person.name} dari dompet pilihan.'),
+                    ),
+                    value: _settleRemainder && wallets.isNotEmpty,
+                    onChanged: wallets.isEmpty
+                        ? null
+                        : (v) => setState(() => _settleRemainder = v),
                   ),
-                  subtitle: Text(
-                    wallets.isEmpty
-                        ? 'Tambahkan dompet terlebih dahulu untuk melunasi selisih.'
-                        : (theyOweMore
-                              ? '${widget.person.name} melunasi sisa ${CurrencyFormatter.format(remainder)} masuk ke dompet pilihan.'
-                              : 'Kamu membayar sisa ${CurrencyFormatter.format(remainder)} ke ${widget.person.name} dari dompet pilihan.'),
-                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                  value: _settleRemainder && wallets.isNotEmpty,
-                  onChanged: wallets.isEmpty
-                      ? null
-                      : (v) => setState(() => _settleRemainder = v),
                 ),
                 if (_settleRemainder && wallets.isNotEmpty) ...[
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<int>(
                     key: ValueKey('offset_settle_wallet_$_settleWalletId'),
                     initialValue: _settleWalletId,
@@ -697,27 +680,30 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
+                        horizontal: 14,
+                        vertical: 10,
                       ),
                       decoration: BoxDecoration(
-                        color: cs.surfaceContainerHighest.withValues(
-                          alpha: 0.45,
-                        ),
-                        borderRadius: BorderRadius.circular(10),
+                        color: AppColors.surfaceSubtle(context),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.border(context)),
                       ),
                       child: Text(
                         theyOweMore
                             ? 'Saldo ${selectedSettleWallet.wallet.name}: ${CurrencyFormatter.format(selectedSettleWallet.balance)} → ${CurrencyFormatter.format(selectedSettleWallet.balance + remainder)}'
                             : 'Saldo ${selectedSettleWallet.wallet.name}: ${CurrencyFormatter.format(selectedSettleWallet.balance)} → ${CurrencyFormatter.format(selectedSettleWallet.balance - remainder)}',
                         style: tt.bodySmall?.copyWith(
+                          color: theyOweMore
+                              ? AppColors.income(context)
+                              : AppColors.expense(context),
                           fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ),
                   ],
                   if (pockets.isNotEmpty) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     DropdownButtonFormField<int?>(
                       key: ValueKey('offset_settle_pocket_$_settlePocketId'),
                       initialValue: _settlePocketId,
@@ -740,28 +726,35 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                       onChanged: (v) => setState(() => _settlePocketId = v),
                     ),
                   ],
-                  const SizedBox(height: 8),
                 ],
               ],
+              const SizedBox(height: 12),
 
-              // Date picker
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.calendar_today_rounded),
-                title: const Text('Tanggal potong silang'),
-                trailing: Text(AppDateUtils.formatShortDate(_occurredAt)),
-                onTap: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: _occurredAt,
-                    firstDate: DateTime(2000),
-                    lastDate: DateTime(2100),
-                  );
-                  if (picked != null) setState(() => _occurredAt = picked);
-                },
+              NeobankCard(
+                padding: EdgeInsets.zero,
+                radius: 16,
+                child: ListTile(
+                  leading: const Icon(Icons.calendar_today_rounded, size: 20),
+                  title: const Text('Tanggal potong silang'),
+                  trailing: Text(
+                    AppDateUtils.formatShortDate(_occurredAt),
+                    style: tt.bodyMedium?.copyWith(
+                      color: AppColors.textMuted(context),
+                    ),
+                  ),
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _occurredAt,
+                      firstDate: DateTime(2000),
+                      lastDate: DateTime(2100),
+                    );
+                    if (picked != null) setState(() => _occurredAt = picked);
+                  },
+                ),
               ),
+              const SizedBox(height: 12),
 
-              // Catatan opsional
               TextField(
                 controller: _noteCtrl,
                 decoration: InputDecoration(
@@ -771,9 +764,8 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                       : 'Contoh: Imbang patungan dengan ${widget.person.name}',
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 20),
 
-              // Tombol Konfirmasi
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
@@ -786,7 +778,7 @@ class _DebtOffsetSheetState extends ConsumerState<_DebtOffsetSheet> {
                           selectedIOweTotal: selectedIOweTotal,
                           wallets: wallets,
                         ),
-                  icon: const Icon(Icons.compare_arrows_rounded),
+                  icon: const Icon(Icons.compare_arrows_rounded, size: 18),
                   label: Text(
                     _saving
                         ? 'Menyimpan...'

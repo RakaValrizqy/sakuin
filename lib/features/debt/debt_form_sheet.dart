@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sakuin/core/constants/app_colors.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/services/settings_service.dart';
 import 'package:sakuin/core/utils/amount_parser.dart';
@@ -7,6 +8,7 @@ import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
+import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
 import 'package:sakuin/features/template/template_picker_sheet.dart';
 import 'package:sakuin/features/template/template_providers.dart';
@@ -174,7 +176,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '${ids.length} catatan hutang dari paket "${_selectedTemplate!.template.name}" tersimpan!',
+              '${ids.length} catatan hutang dari paket "${_selectedTemplate!.template.name}" tersimpan',
             ),
           ),
         );
@@ -244,36 +246,38 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
         .toList();
 
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              widget.existing == null
+            NeobankSheetHeader(
+              title: widget.existing == null
                   ? 'Catat Hutang / Piutang'
                   : 'Edit Hutang / Piutang',
-              style: tt.headlineSmall,
+              padding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
             ),
-            const SizedBox(height: 14),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(
-                  value: 'they_owe',
-                  label: Text('Mereka Berutang'),
-                ),
-                ButtonSegment(value: 'i_owe', label: Text('Saya Berutang')),
-              ],
-              selected: {_direction},
-              onSelectionChanged: (s) => setState(() => _direction = s.first),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: 'they_owe',
+                    label: Text('Mereka Berutang'),
+                  ),
+                  ButtonSegment(value: 'i_owe', label: Text('Saya Berutang')),
+                ],
+                selected: {_direction},
+                onSelectionChanged: (s) => setState(() => _direction = s.first),
+              ),
             ),
             if (widget.existing == null && hasTemplates) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               if (_selectedTemplate == null)
                 SizedBox(
                   width: double.infinity,
@@ -284,16 +288,12 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                   ),
                 )
               else
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: cs.primaryContainer.withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: cs.primary.withValues(alpha: 0.35),
-                    ),
-                  ),
+                NeobankCard(
+                  padding: const EdgeInsets.all(14),
+                  radius: 16,
+                  color: AppColors.accentSoft(context),
+                  borderColor: AppColors.accent(context)
+                      .withValues(alpha: 0.28),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -302,15 +302,13 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                           Icon(
                             Icons.layers_rounded,
                             size: 18,
-                            color: cs.primary,
+                            color: AppColors.accent(context),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               'Paket: ${_selectedTemplate!.template.name} (${CurrencyFormatter.format(_selectedTemplate!.totalAmount)})',
-                              style: tt.labelLarge?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
+                              style: tt.labelLarge,
                             ),
                           ),
                           IconButton(
@@ -338,11 +336,8 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                           title: Text(
                             'Pisah jadi ${_selectedTemplate!.items.length} catatan hutang per item',
                           ),
-                          subtitle: Text(
+                          subtitle: const Text(
                             'Memudahkan pelunasan sebagian nanti via Bayar Sekaligus',
-                            style: tt.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
                           ),
                           value: _splitTemplatePerItem,
                           onChanged: (v) =>
@@ -352,7 +347,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                   ),
                 ),
             ],
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
 
             TextField(
               controller: _nameCtrl,
@@ -420,11 +415,11 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                       );
                       if (picked != null) setState(() => _createdAt = picked);
                     },
-                    icon: const Icon(Icons.calendar_today_rounded, size: 18),
+                    icon: const Icon(Icons.calendar_today_rounded, size: 17),
                     label: Text(AppDateUtils.formatShortDate(_createdAt)),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: () async {
@@ -438,7 +433,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                       );
                       if (picked != null) setState(() => _dueDate = picked);
                     },
-                    icon: const Icon(Icons.alarm_rounded, size: 18),
+                    icon: const Icon(Icons.alarm_rounded, size: 17),
                     label: Text(
                       _dueDate == null
                           ? 'Jatuh tempo'
@@ -456,23 +451,26 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                   child: const Text('Hapus jatuh tempo'),
                 ),
               ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 12),
 
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Catat ke dompet'),
-              subtitle: Text(
-                _direction == 'i_owe'
-                    ? 'Saldo dompet bertambah saat pinjam & berkurang saat bayar (bukan pemasukan)'
-                    : 'Saldo dompet berkurang saat meminjamkan & bertambah saat dibayar (bukan pengeluaran)',
-                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            NeobankCard(
+              padding: EdgeInsets.zero,
+              radius: 16,
+              child: SwitchListTile(
+                title: const Text('Catat ke dompet'),
+                subtitle: Text(
+                  _direction == 'i_owe'
+                      ? 'Saldo dompet bertambah saat pinjam & berkurang saat bayar (bukan pemasukan)'
+                      : 'Saldo dompet berkurang saat meminjamkan & bertambah saat dibayar (bukan pengeluaran)',
+                ),
+                value: _affectWallet,
+                onChanged: wallets.isEmpty
+                    ? null
+                    : (v) => setState(() => _affectWallet = v),
               ),
-              value: _affectWallet,
-              onChanged: wallets.isEmpty
-                  ? null
-                  : (v) => setState(() => _affectWallet = v),
             ),
             if (_affectWallet && wallets.isNotEmpty) ...[
+              const SizedBox(height: 12),
               DropdownButtonFormField<int>(
                 initialValue: _walletId,
                 decoration: const InputDecoration(labelText: 'Dompet terkait'),
@@ -489,7 +487,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                 }),
               ),
               if (walletPockets.isNotEmpty) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 DropdownButtonFormField<int?>(
                   key: ValueKey('debt_pocket_${_walletId}_$_pocketId'),
                   initialValue: _pocketId,
@@ -512,8 +510,8 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                   onChanged: (v) => setState(() => _pocketId = v),
                 ),
               ],
-              const SizedBox(height: 12),
             ],
+            const SizedBox(height: 12),
 
             TextField(
               controller: _noteCtrl,
@@ -522,7 +520,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                 hintText: 'Contoh: Talangan makan siang',
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
 
             SizedBox(
               width: double.infinity,
