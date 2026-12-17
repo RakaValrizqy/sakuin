@@ -250,6 +250,42 @@ class WalletActions {
     });
   }
 
+  /// Pindahkan sisa saldo dari satu Pos Budget ke Pos Budget lainnya (mis. Sapu Sisa ke Tabungan).
+  Future<void> sweepPocketToPocket({
+    required int fromPocketId,
+    required int toPocketId,
+    required int amount,
+    String note = 'Sapu sisa ke tabungan',
+  }) async {
+    await _db.allocateOrMovePocket(
+      fromPocketId: fromPocketId,
+      toPocketId: toPocketId,
+      amount: amount,
+      note: note,
+    );
+  }
+
+  /// Jalankan beberapa alokasi/pemindahan Pos Budget (dari Saldo Bebas atau antar pos)
+  /// secara atomik dalam satu transaksi database.
+  Future<void> allocateBatchToPockets(
+    List<({int? fromPocketId, int? toPocketId, int amount, String note})>
+    transfers, {
+    int? walletId,
+  }) async {
+    await _db.transaction(() async {
+      for (final t in transfers) {
+        if (t.amount <= 0 || t.fromPocketId == t.toPocketId) continue;
+        await _db.allocateOrMovePocket(
+          walletId: walletId,
+          fromPocketId: t.fromPocketId,
+          toPocketId: t.toPocketId,
+          amount: t.amount,
+          note: t.note,
+        );
+      }
+    });
+  }
+
   /// Simpan alokasi beberapa Pos Budget Global sekaligus secara atomik.
   Future<void> saveBulkPocketAllocations({
     int? walletId,

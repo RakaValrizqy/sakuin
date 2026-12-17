@@ -2,7 +2,7 @@ name: sakuin
 description: "Aplikasi pencatat keuangan offline-first yang cepat dan ringan."
 publish_to: 'none'
 
-version: 2.4.0+27
+version: 2.5.0+28
 
 environment:
   sdk: ^3.13.1

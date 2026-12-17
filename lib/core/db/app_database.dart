@@ -448,6 +448,7 @@ class DebtPaymentDetail {
     this.pocketName,
     this.linkedTxCount = 0,
     this.forgivenTxCount = 0,
+    this.offsetTxCount = 0,
   });
 
   final DebtPayment payment;
@@ -455,13 +456,19 @@ class DebtPaymentDetail {
   final String? pocketName;
   final int linkedTxCount;
   final int forgivenTxCount;
+  final int offsetTxCount;
 
   bool get recordedAsTransaction => linkedTxCount > 0;
   bool get isForgiven =>
       forgivenTxCount > 0 ||
       payment.note.trim().toLowerCase().startsWith('diikhlaskan');
+  bool get isOffset =>
+      offsetTxCount > 0 ||
+      payment.note.trim().toLowerCase().startsWith('potong silang');
   bool get affectsWallet =>
-      !isForgiven && (payment.walletId != null || linkedTxCount > 0);
+      !isForgiven &&
+      !isOffset &&
+      (payment.walletId != null || linkedTxCount > 0);
 }
 
 class UnallocatedAuditEvent {
@@ -595,6 +602,82 @@ class TrustEntryDetail {
         return 0;
     }
   }
+}
+
+class PocketInflowSummary {
+  const PocketInflowSummary({
+    required this.pocketId,
+    required this.pocketName,
+    required this.icon,
+    required this.color,
+    required this.allocationIn,
+    required this.directIncome,
+    required this.allocationOut,
+    required this.entryCount,
+    required this.currentBalance,
+  });
+
+  final int pocketId;
+  final String pocketName;
+  final String icon;
+  final int color;
+  final int allocationIn;
+  final int directIncome;
+  final int allocationOut;
+  final int entryCount;
+  final int currentBalance;
+
+  int get totalInflow => allocationIn + directIncome;
+  int get netInflow => allocationIn + directIncome - allocationOut;
+}
+
+class PocketInflowEvent {
+  const PocketInflowEvent({
+    required this.kind,
+    required this.title,
+    required this.subtitle,
+    required this.amount,
+    required this.timestamp,
+  });
+
+  /// 'allocation_in' | 'allocation_out' | 'direct_income'
+  final String kind;
+  final String title;
+  final String subtitle;
+
+  /// Positif untuk dana masuk, negatif untuk penarikan / pindah keluar dari pos.
+  final int amount;
+  final int timestamp;
+}
+
+class MonthlyPocketInflowPoint {
+  const MonthlyPocketInflowPoint({
+    required this.label,
+    required this.inflow,
+    required this.outflow,
+    required this.net,
+  });
+
+  final String label;
+  final int inflow;
+  final int outflow;
+  final int net;
+}
+
+class DebtOffsetResult {
+  const DebtOffsetResult({
+    required this.offsetAmount,
+    required this.iOwePaymentIds,
+    required this.theyOwePaymentIds,
+    required this.expenseTxIds,
+    this.splitGroupId,
+  });
+
+  final int offsetAmount;
+  final List<int> iOwePaymentIds;
+  final List<int> theyOwePaymentIds;
+  final List<int> expenseTxIds;
+  final String? splitGroupId;
 }
 
 // ---------------------------------------------------------------------------
@@ -1333,6 +1416,7 @@ FROM wallet_pockets p
     int? toPocketId,
     required int amount,
     String note = '',
+    DateTime? createdAt,
   }) async {
     if (amount <= 0 || fromPocketId == toPocketId) {
       throw ArgumentError('Nominal harus > 0 dan asal/tujuan harus berbeda');
@@ -1344,7 +1428,7 @@ FROM wallet_pockets p
         toPocketId: Value(toPocketId),
         amount: amount,
         note: Value(note.trim()),
-        createdAt: DateTime.now().toUtc().millisecondsSinceEpoch,
+        createdAt: (createdAt ?? DateTime.now()).toUtc().millisecondsSinceEpoch,
       ),
     );
   }
@@ -1674,6 +1758,27 @@ FROM wallet_pockets p
               await _recalculateDebtStatus(payRow.debtId);
             }
           }
+        } else if (linkedRef != null && linkedRef.startsWith('debt_offset:')) {
+          final payId = int.tryParse(
+            linkedRef.substring('debt_offset:'.length),
+          );
+          if (payId != null) {
+            final payRow = await (select(
+              debtPayments,
+            )..where((dp) => dp.id.equals(payId))).getSingleOrNull();
+            if (payRow != null) {
+              await (update(
+                debtPayments,
+              )..where((dp) => dp.id.equals(payId))).write(
+                DebtPaymentsCompanion(
+                  amount: Value(amount),
+                  walletId: Value(walletId),
+                  paidAt: Value(occurredMillis),
+                ),
+              );
+              await _recalculateDebtStatus(payRow.debtId);
+            }
+          }
         }
         txId = existingId;
       } else {
@@ -1978,6 +2083,7 @@ FROM wallet_pockets p
       )..where((t) => t.id.isIn(ids))).get();
       final affectedFundIds = <int>{};
       final affectedDebtIds = <int>{};
+      final offsetUndoByPersonAndTime = <(int, int), int>{};
       for (final tx in rows) {
         final ref = tx.externalRef;
         if (ref != null && ref.startsWith('trust_claim:')) {
@@ -2005,6 +2111,70 @@ FROM wallet_pockets p
                 debtPayments,
               )..where((dp) => dp.id.equals(payId))).go();
             }
+          }
+        } else if (ref != null && ref.startsWith('debt_offset:')) {
+          final payId = int.tryParse(ref.substring('debt_offset:'.length));
+          if (payId != null) {
+            final pay = await (select(
+              debtPayments,
+            )..where((dp) => dp.id.equals(payId))).getSingleOrNull();
+            if (pay != null) {
+              final debtRow = await (select(
+                debts,
+              )..where((d) => d.id.equals(pay.debtId))).getSingleOrNull();
+              affectedDebtIds.add(pay.debtId);
+              await (delete(
+                debtPayments,
+              )..where((dp) => dp.id.equals(payId))).go();
+              if (debtRow != null) {
+                final key = (debtRow.personId, pay.paidAt);
+                offsetUndoByPersonAndTime[key] =
+                    (offsetUndoByPersonAndTime[key] ?? 0) + pay.amount;
+              }
+            }
+          }
+        }
+      }
+      // Batalkan juga pembayaran pasangan i_owe dari potong silang yang sama secara simetris.
+      for (final entry in offsetUndoByPersonAndTime.entries) {
+        final (personId, paidAtMillis) = entry.key;
+        var remainingToUndo = entry.value;
+        if (remainingToUndo <= 0) continue;
+        final pairedRows = await customSelect(
+          '''
+          SELECT dp.id AS dp_id, dp.debt_id AS debt_id, dp.amount AS amount
+          FROM debt_payments dp
+          INNER JOIN debts d ON d.id = dp.debt_id
+          WHERE d.person_id = ?
+            AND d.direction = 'i_owe'
+            AND dp.paid_at = ?
+            AND dp.wallet_id IS NULL
+            AND LOWER(dp.note) LIKE 'potong silang%'
+          ORDER BY dp.id DESC
+          ''',
+          variables: [
+            Variable.withInt(personId),
+            Variable.withInt(paidAtMillis),
+          ],
+        ).get();
+        for (final pr in pairedRows) {
+          if (remainingToUndo <= 0) break;
+          final pairedPayId = pr.read<int>('dp_id');
+          final pairedDebtId = pr.read<int>('debt_id');
+          final pairedAmt = pr.read<int>('amount');
+          affectedDebtIds.add(pairedDebtId);
+          if (pairedAmt <= remainingToUndo) {
+            await (delete(
+              debtPayments,
+            )..where((dp) => dp.id.equals(pairedPayId))).go();
+            remainingToUndo -= pairedAmt;
+          } else {
+            await (update(
+              debtPayments,
+            )..where((dp) => dp.id.equals(pairedPayId))).write(
+              DebtPaymentsCompanion(amount: Value(pairedAmt - remainingToUndo)),
+            );
+            remainingToUndo = 0;
           }
         }
       }
@@ -2338,11 +2508,29 @@ FROM wallet_pockets p
       ORDER BY t.occurred_at ASC, t.id ASC
     ''').get();
 
+    // Pasangan debt_offset yang netral pada dompet DAN pos (tx.pocket_id == dp.pocket_id)
+    // tidak mengubah Saldo Bebas Global sehingga dilewati agar riwayat audit tetap bersih.
+    final neutralOffsetRows = await customSelect('''
+      SELECT t.id AS tx_id, dp.id AS dp_id
+      FROM transactions t
+      INNER JOIN debt_payments dp ON t.external_ref = ('debt_offset:' || dp.id)
+      WHERE t.wallet_id = dp.wallet_id
+        AND t.amount = dp.amount
+        AND ((t.pocket_id IS NULL AND dp.pocket_id IS NULL) OR t.pocket_id = dp.pocket_id)
+    ''').get();
+    final neutralOffsetTxIds = <int>{
+      for (final r in neutralOffsetRows) r.read<int>('tx_id'),
+    };
+    final neutralOffsetPayIds = <int>{
+      for (final r in neutralOffsetRows) r.read<int>('dp_id'),
+    };
+
     for (final row in txRows) {
       final detail = _mapTransactionDetailRow(row);
       final tx = detail.transaction;
-      if (tx.externalRef != null &&
-          tx.externalRef!.startsWith('debt_forgive:')) {
+      if ((tx.externalRef != null &&
+              tx.externalRef!.startsWith('debt_forgive:')) ||
+          neutralOffsetTxIds.contains(tx.id)) {
         continue;
       }
       var wDelta = 0;
@@ -2510,7 +2698,7 @@ FROM wallet_pockets p
 
     // 5. Pembayaran cicilan hutang-piutang yang memengaruhi Saldo Bebas Global
     final payRows = await customSelect('''
-      SELECT dp.amount, dp.paid_at, dp.note, dp.wallet_id, dp.pocket_id, d.direction, p.name AS person_name
+      SELECT dp.id AS dp_id, dp.amount, dp.paid_at, dp.note, dp.wallet_id, dp.pocket_id, d.direction, p.name AS person_name
       FROM debt_payments dp
       INNER JOIN debts d ON d.id = dp.debt_id
       INNER JOIN people p ON p.id = d.person_id
@@ -2521,6 +2709,7 @@ FROM wallet_pockets p
       ORDER BY dp.paid_at ASC
     ''').get();
     for (final r in payRows) {
+      if (neutralOffsetPayIds.contains(r.read<int>('dp_id'))) continue;
       final dir = r.read<String>('direction');
       final amt = r.read<int>('amount');
       final wId = r.readNullable<int>('wallet_id');
@@ -2683,11 +2872,12 @@ FROM wallet_pockets p
     for (final row in txRows) {
       final detail = _mapTransactionDetailRow(row);
       final tx = detail.transaction;
-      // Klaim sisa dana titipan & ikhlaskan hutang/piutang hanya memindahkan status akuntansi
-      // (saldo fisik dompet tetap netral = 0), sehingga dilewati agar mutasi cocok 1:1 dengan bank.
+      // Klaim sisa dana titipan, ikhlaskan hutang/piutang, & potong silang hanya memindahkan
+      // status akuntansi (saldo fisik dompet tetap netral = 0), sehingga dilewati agar mutasi cocok 1:1 dengan bank.
       if (tx.externalRef != null &&
           (tx.externalRef!.startsWith('trust_claim:') ||
-              tx.externalRef!.startsWith('debt_forgive:'))) {
+              tx.externalRef!.startsWith('debt_forgive:') ||
+              tx.externalRef!.startsWith('debt_offset:'))) {
         continue;
       }
       if (tx.type == 'expense' && tx.walletId == walletId) {
@@ -2827,7 +3017,10 @@ FROM wallet_pockets p
       WHERE dp.wallet_id = ?
         AND NOT EXISTS (
           SELECT 1 FROM transactions tfx
-          WHERE tfx.external_ref = ('debt_forgive:' || dp.id)
+          WHERE tfx.external_ref IN (
+            ('debt_forgive:' || dp.id),
+            ('debt_offset:' || dp.id)
+          )
         )
       ORDER BY dp.paid_at ASC
       ''',
@@ -3431,6 +3624,289 @@ FROM wallet_pockets p
     return total;
   }
 
+  /// Ringkasan dana masuk & keluar per Pos Budget Global aktif pada rentang periode tertentu.
+  Future<List<PocketInflowSummary>> getPocketInflowSummary({
+    required int startMillis,
+    required int endMillis,
+    required int startDayKey,
+    required int endDayKey,
+  }) async {
+    final activePockets = await getActivePockets();
+    if (activePockets.isEmpty) return const [];
+
+    final allocInRows = await customSelect(
+      '''
+      SELECT to_pocket_id AS pid, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS cnt
+      FROM pocket_allocations
+      WHERE to_pocket_id IS NOT NULL AND created_at >= ? AND created_at <= ?
+      GROUP BY to_pocket_id
+      ''',
+      variables: [Variable.withInt(startMillis), Variable.withInt(endMillis)],
+    ).get();
+    final allocInMap = <int, ({int total, int cnt})>{
+      for (final r in allocInRows)
+        r.read<int>('pid'): (
+          total: r.read<int>('total'),
+          cnt: r.read<int>('cnt'),
+        ),
+    };
+
+    final allocOutRows = await customSelect(
+      '''
+      SELECT from_pocket_id AS pid, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS cnt
+      FROM pocket_allocations
+      WHERE from_pocket_id IS NOT NULL AND created_at >= ? AND created_at <= ?
+      GROUP BY from_pocket_id
+      ''',
+      variables: [Variable.withInt(startMillis), Variable.withInt(endMillis)],
+    ).get();
+    final allocOutMap = <int, ({int total, int cnt})>{
+      for (final r in allocOutRows)
+        r.read<int>('pid'): (
+          total: r.read<int>('total'),
+          cnt: r.read<int>('cnt'),
+        ),
+    };
+
+    final directInRows = await customSelect(
+      '''
+      SELECT pocket_id AS pid, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS cnt
+      FROM transactions
+      WHERE type = 'income' AND pocket_id IS NOT NULL AND day_key >= ? AND day_key <= ?
+      GROUP BY pocket_id
+      ''',
+      variables: [Variable.withInt(startDayKey), Variable.withInt(endDayKey)],
+    ).get();
+    final directInMap = <int, ({int total, int cnt})>{
+      for (final r in directInRows)
+        r.read<int>('pid'): (
+          total: r.read<int>('total'),
+          cnt: r.read<int>('cnt'),
+        ),
+    };
+
+    final sortOrderById = <int, int>{};
+    final result = <PocketInflowSummary>[];
+    for (final pwb in activePockets) {
+      final p = pwb.pocket;
+      sortOrderById[p.id] = p.sortOrder;
+      final aIn = allocInMap[p.id];
+      final aOut = allocOutMap[p.id];
+      final dIn = directInMap[p.id];
+      result.add(
+        PocketInflowSummary(
+          pocketId: p.id,
+          pocketName: p.name,
+          icon: p.icon,
+          color: p.color,
+          allocationIn: aIn?.total ?? 0,
+          directIncome: dIn?.total ?? 0,
+          allocationOut: aOut?.total ?? 0,
+          entryCount: (aIn?.cnt ?? 0) + (aOut?.cnt ?? 0) + (dIn?.cnt ?? 0),
+          currentBalance: pwb.balance,
+        ),
+      );
+    }
+
+    result.sort((a, b) {
+      final inflowCmp = b.totalInflow.compareTo(a.totalInflow);
+      if (inflowCmp != 0) return inflowCmp;
+      final orderCmp = (sortOrderById[a.pocketId] ?? 0).compareTo(
+        sortOrderById[b.pocketId] ?? 0,
+      );
+      if (orderCmp != 0) return orderCmp;
+      return a.pocketId.compareTo(b.pocketId);
+    });
+    return result;
+  }
+
+  /// Rincian kronologis (terbaru di atas) seluruh dana masuk/keluar suatu Pos Budget
+  /// pada periode tertentu (alokasi masuk, alokasi keluar, dan pemasukan langsung).
+  Future<List<PocketInflowEvent>> getPocketInflowEvents({
+    required int pocketId,
+    required int startMillis,
+    required int endMillis,
+    required int startDayKey,
+    required int endDayKey,
+  }) async {
+    final events = <PocketInflowEvent>[];
+
+    final allocRows = await customSelect(
+      '''
+      SELECT
+        pa.from_pocket_id,
+        pa.to_pocket_id,
+        pa.amount,
+        pa.note,
+        pa.created_at,
+        fp.name AS from_name,
+        tp.name AS to_name
+      FROM pocket_allocations pa
+      LEFT JOIN wallet_pockets fp ON fp.id = pa.from_pocket_id
+      LEFT JOIN wallet_pockets tp ON tp.id = pa.to_pocket_id
+      WHERE (pa.to_pocket_id = ? OR pa.from_pocket_id = ?)
+        AND pa.created_at >= ?
+        AND pa.created_at <= ?
+      ORDER BY pa.created_at DESC, pa.id DESC
+      ''',
+      variables: [
+        Variable.withInt(pocketId),
+        Variable.withInt(pocketId),
+        Variable.withInt(startMillis),
+        Variable.withInt(endMillis),
+      ],
+    ).get();
+
+    for (final r in allocRows) {
+      final toId = r.readNullable<int>('to_pocket_id');
+      final amount = r.read<int>('amount');
+      final note = r.read<String>('note').trim();
+      final createdAt = r.read<int>('created_at');
+      if (toId == pocketId) {
+        final sourceName = r.readNullable<String>('from_name') ?? 'Saldo Bebas';
+        events.add(
+          PocketInflowEvent(
+            kind: 'allocation_in',
+            title: 'Dari $sourceName',
+            subtitle: note.isNotEmpty ? note : 'Alokasi masuk ke pos',
+            amount: amount,
+            timestamp: createdAt,
+          ),
+        );
+      } else {
+        final targetName = r.readNullable<String>('to_name') ?? 'Saldo Bebas';
+        events.add(
+          PocketInflowEvent(
+            kind: 'allocation_out',
+            title: 'Ke $targetName',
+            subtitle: note.isNotEmpty ? note : 'Pindah / tarik dana dari pos',
+            amount: -amount,
+            timestamp: createdAt,
+          ),
+        );
+      }
+    }
+
+    final incomeRows = await customSelect(
+      '''
+      SELECT
+        t.amount,
+        t.item_name,
+        t.note,
+        t.occurred_at,
+        w.name AS wallet_name,
+        c.name AS cat_name
+      FROM transactions t
+      INNER JOIN wallets w ON w.id = t.wallet_id
+      LEFT JOIN categories c ON c.id = t.category_id
+      WHERE t.type = 'income'
+        AND t.pocket_id = ?
+        AND t.day_key >= ?
+        AND t.day_key <= ?
+      ORDER BY t.occurred_at DESC, t.id DESC
+      ''',
+      variables: [
+        Variable.withInt(pocketId),
+        Variable.withInt(startDayKey),
+        Variable.withInt(endDayKey),
+      ],
+    ).get();
+
+    for (final r in incomeRows) {
+      final amount = r.read<int>('amount');
+      final itemName = r.readNullable<String>('item_name')?.trim();
+      final catName = r.readNullable<String>('cat_name')?.trim();
+      final walletName = r.read<String>('wallet_name').trim();
+      final note = r.read<String>('note').trim();
+      final title = (itemName != null && itemName.isNotEmpty)
+          ? itemName
+          : ((catName != null && catName.isNotEmpty)
+                ? catName
+                : 'Pemasukan Langsung');
+      final subParts = <String>[
+        if (walletName.isNotEmpty) walletName,
+        if (catName != null &&
+            catName.isNotEmpty &&
+            catName.toLowerCase() != title.toLowerCase())
+          catName,
+        if (note.isNotEmpty) note,
+      ];
+      events.add(
+        PocketInflowEvent(
+          kind: 'direct_income',
+          title: title,
+          subtitle: subParts.isNotEmpty
+              ? subParts.join(' • ')
+              : 'Pemasukan langsung ke pos',
+          amount: amount,
+          timestamp: r.read<int>('occurred_at'),
+        ),
+      );
+    }
+
+    events.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return events;
+  }
+
+  /// Riwayat bulanan dana masuk, keluar, dan neto untuk satu Pos Budget tertentu
+  /// lintas daftar periode [periods].
+  Future<List<MonthlyPocketInflowPoint>> getPocketMonthlyInflowHistory({
+    required int pocketId,
+    required List<DatePeriod> periods,
+  }) async {
+    final points = <MonthlyPocketInflowPoint>[];
+    for (final p in periods) {
+      final startMillis = DateTime(
+        p.start.year,
+        p.start.month,
+        p.start.day,
+      ).toUtc().millisecondsSinceEpoch;
+      final endMillis = DateTime(
+        p.end.year,
+        p.end.month,
+        p.end.day,
+        23,
+        59,
+        59,
+        999,
+      ).toUtc().millisecondsSinceEpoch;
+
+      final row = await customSelect(
+        '''
+        SELECT
+          COALESCE((SELECT SUM(amount) FROM pocket_allocations WHERE to_pocket_id = ? AND created_at >= ? AND created_at <= ?), 0) AS alloc_in,
+          COALESCE((SELECT SUM(amount) FROM pocket_allocations WHERE from_pocket_id = ? AND created_at >= ? AND created_at <= ?), 0) AS alloc_out,
+          COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND pocket_id = ? AND day_key >= ? AND day_key <= ?), 0) AS direct_in
+        ''',
+        variables: [
+          Variable.withInt(pocketId),
+          Variable.withInt(startMillis),
+          Variable.withInt(endMillis),
+          Variable.withInt(pocketId),
+          Variable.withInt(startMillis),
+          Variable.withInt(endMillis),
+          Variable.withInt(pocketId),
+          Variable.withInt(p.startDayKey),
+          Variable.withInt(p.endDayKey),
+        ],
+      ).getSingle();
+
+      final allocIn = row.read<int>('alloc_in');
+      final allocOut = row.read<int>('alloc_out');
+      final directIn = row.read<int>('direct_in');
+      final inflow = allocIn + directIn;
+      points.add(
+        MonthlyPocketInflowPoint(
+          label: p.label,
+          inflow: inflow,
+          outflow: allocOut,
+          net: inflow - allocOut,
+        ),
+      );
+    }
+    return points;
+  }
+
   // -------------------------------------------------------------------------
   // Debts & People (SQL aggregates)
   // -------------------------------------------------------------------------
@@ -3593,7 +4069,9 @@ FROM wallet_pockets p
         (SELECT COUNT(*) FROM transactions t
          WHERE t.external_ref = ('debt_payment:' || dp.id)) AS linked_tx_cnt,
         (SELECT COUNT(*) FROM transactions t
-         WHERE t.external_ref = ('debt_forgive:' || dp.id)) AS forgiven_tx_cnt
+         WHERE t.external_ref = ('debt_forgive:' || dp.id)) AS forgiven_tx_cnt,
+        (SELECT COUNT(*) FROM transactions t
+         WHERE t.external_ref = ('debt_offset:' || dp.id)) AS offset_tx_cnt
       FROM debt_payments dp
       LEFT JOIN wallets w ON w.id = dp.wallet_id
       LEFT JOIN wallet_pockets pk ON pk.id = dp.pocket_id
@@ -3620,6 +4098,7 @@ FROM wallet_pockets p
               pocketName: r.readNullable<String>('pk_name'),
               linkedTxCount: r.read<int>('linked_tx_cnt'),
               forgivenTxCount: r.read<int>('forgiven_tx_cnt'),
+              offsetTxCount: r.read<int>('offset_tx_cnt'),
             ),
           )
           .toList(),
@@ -3956,6 +4435,264 @@ FROM wallet_pockets p
     });
   }
 
+  /// Potong silang (imbang) Hutang Saya (`i_owe`) dengan Piutang (`they_owe`) milik
+  /// satu orang yang sama secara atomik (FIFO tertua dulu):
+  /// - Jika [recordIOweAsExpense] = true (default):
+  ///   - Sisi `i_owe`: dicatat `debt_payments` tanpa dompet/pos (`walletId = null`, `pocketId = null`).
+  ///   - Sisi `they_owe`: dicatat `debt_payments` (`+chunk` pada `refWalletId` & `theyOweDebt.pocketId`)
+  ///     berpasangan dengan `transactions(expense)` (`-chunk` pada `refWalletId` & `expensePocketId`,
+  ///     `externalRef = 'debt_offset:<theyOwePayId>'`).
+  ///   - Perubahan saldo fisik dompet = 0, Laporan Pengeluaran naik `+offsetAmount`!
+  /// - Jika [recordIOweAsExpense] = false:
+  ///   - Kedua sisi ditutup dengan `debt_payments` tanpa dompet/pos (`walletId = null`, `pocketId = null`).
+  Future<DebtOffsetResult> offsetPersonDebts({
+    required int personId,
+    List<int>? iOweDebtIds,
+    List<int>? theyOweDebtIds,
+    int? amountOverride,
+    required DateTime occurredAt,
+    bool recordIOweAsExpense = true,
+    int? categoryId,
+    int? expensePocketId,
+    int? fallbackWalletId,
+    String note = '',
+  }) async {
+    return transaction(() async {
+      final person = await (select(
+        people,
+      )..where((p) => p.id.equals(personId))).getSingleOrNull();
+      if (person == null) {
+        throw StateError('Data orang tidak ditemukan');
+      }
+
+      final openRows = await customSelect(
+        '''
+        SELECT
+          d.id, d.person_id, d.direction, d.principal, d.note,
+          d.created_at, d.due_date, d.wallet_id, d.pocket_id, d.status,
+          COALESCE((SELECT SUM(dp.amount) FROM debt_payments dp WHERE dp.debt_id = d.id), 0) AS paid_total
+        FROM debts d
+        WHERE d.person_id = ? AND d.status = 'open'
+        ORDER BY d.created_at ASC, d.id ASC
+        ''',
+        variables: [Variable.withInt(personId)],
+      ).get();
+
+      final iOweFilter = (iOweDebtIds != null && iOweDebtIds.isNotEmpty)
+          ? iOweDebtIds.toSet()
+          : null;
+      final theyOweFilter =
+          (theyOweDebtIds != null && theyOweDebtIds.isNotEmpty)
+          ? theyOweDebtIds.toSet()
+          : null;
+
+      final iOweOpen = <({Debt debt, int remaining})>[];
+      final theyOweOpen = <({Debt debt, int remaining})>[];
+
+      for (final r in openRows) {
+        final d = Debt(
+          id: r.read<int>('id'),
+          personId: r.read<int>('person_id'),
+          direction: r.read<String>('direction'),
+          principal: r.read<int>('principal'),
+          note: r.read<String>('note'),
+          createdAt: r.read<int>('created_at'),
+          dueDate: r.readNullable<int>('due_date'),
+          walletId: r.readNullable<int>('wallet_id'),
+          pocketId: r.readNullable<int>('pocket_id'),
+          status: r.read<String>('status'),
+        );
+        final paid = r.read<int>('paid_total');
+        final remaining = (d.principal - paid).clamp(0, d.principal);
+        if (remaining <= 0) continue;
+
+        if (d.direction == 'i_owe') {
+          if (iOweFilter == null || iOweFilter.contains(d.id)) {
+            iOweOpen.add((debt: d, remaining: remaining));
+          }
+        } else if (d.direction == 'they_owe') {
+          if (theyOweFilter == null || theyOweFilter.contains(d.id)) {
+            theyOweOpen.add((debt: d, remaining: remaining));
+          }
+        }
+      }
+
+      var sumIOwe = 0;
+      for (final item in iOweOpen) {
+        sumIOwe += item.remaining;
+      }
+      var sumTheyOwe = 0;
+      for (final item in theyOweOpen) {
+        sumTheyOwe += item.remaining;
+      }
+      final maxOffset = sumIOwe < sumTheyOwe ? sumIOwe : sumTheyOwe;
+      final offsetAmt = amountOverride != null
+          ? (amountOverride < maxOffset ? amountOverride : maxOffset)
+          : maxOffset;
+      if (offsetAmt <= 0) {
+        throw ArgumentError('Nominal potong silang harus > 0');
+      }
+
+      final occurredMillis = occurredAt.toUtc().millisecondsSinceEpoch;
+      final dayKey = AppDateUtils.toDayKey(occurredAt);
+      final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
+      final trimmedNote = note.trim();
+      final iOweNote = trimmedNote.isEmpty
+          ? 'Potong silang utang dengan ${person.name}'
+          : (trimmedNote.toLowerCase().startsWith('potong silang')
+                ? trimmedNote
+                : 'Potong silang utang: $trimmedNote');
+      final theyOweNote = trimmedNote.isEmpty
+          ? 'Potong silang piutang dengan ${person.name}'
+          : (trimmedNote.toLowerCase().startsWith('potong silang')
+                ? trimmedNote
+                : 'Potong silang piutang: $trimmedNote');
+
+      // 1. Alokasikan offsetAmt secara FIFO pada hutang saya (i_owe)
+      final iOwePaymentIds = <int>[];
+      final iOweNotes = <String>[];
+      var remIOwe = offsetAmt;
+      for (final item in iOweOpen) {
+        if (remIOwe <= 0) break;
+        final chunk = item.remaining < remIOwe ? item.remaining : remIOwe;
+        final payId = await into(debtPayments).insert(
+          DebtPaymentsCompanion.insert(
+            debtId: item.debt.id,
+            amount: chunk,
+            paidAt: occurredMillis,
+            walletId: const Value(null),
+            pocketId: const Value(null),
+            note: Value(iOweNote),
+          ),
+        );
+        iOwePaymentIds.add(payId);
+        if (item.debt.note.trim().isNotEmpty) {
+          iOweNotes.add(item.debt.note.trim());
+        }
+        await _recalculateDebtStatus(item.debt.id);
+        remIOwe -= chunk;
+      }
+
+      // 2. Hitung pecahan FIFO pada piutang (they_owe) terlebih dulu untuk menentukan splitGroupId
+      final theyOweChunks = <({Debt debt, int chunk})>[];
+      var remTheyOwe = offsetAmt;
+      for (final item in theyOweOpen) {
+        if (remTheyOwe <= 0) break;
+        final chunk = item.remaining < remTheyOwe ? item.remaining : remTheyOwe;
+        theyOweChunks.add((debt: item.debt, chunk: chunk));
+        remTheyOwe -= chunk;
+      }
+
+      Wallet? firstActiveWallet;
+      int? effectiveCategoryId;
+      if (recordIOweAsExpense) {
+        firstActiveWallet =
+            await (select(wallets)
+                  ..where((w) => w.isArchived.equals(false))
+                  ..orderBy([
+                    (w) => OrderingTerm.asc(w.sortOrder),
+                    (w) => OrderingTerm.asc(w.id),
+                  ])
+                  ..limit(1))
+                .getSingleOrNull();
+        effectiveCategoryId =
+            categoryId ?? await findCategoryIdByName('Lainnya', 'expense');
+      }
+
+      final offsetGroupId =
+          'debt_offset_${DateTime.now().microsecondsSinceEpoch}';
+      final useSplitGroup = recordIOweAsExpense && theyOweChunks.length > 1;
+      final baseExpenseItem = iOweNotes.isNotEmpty
+          ? TextFormatter.toSmartTitleCase(iOweNotes.join(', '))
+          : 'Potong Silang (${person.name})';
+
+      final theyOwePaymentIds = <int>[];
+      final expenseTxIds = <int>[];
+
+      for (var i = 0; i < theyOweChunks.length; i++) {
+        final entry = theyOweChunks[i];
+        final d = entry.debt;
+        final chunk = entry.chunk;
+
+        if (!recordIOweAsExpense) {
+          final payId = await into(debtPayments).insert(
+            DebtPaymentsCompanion.insert(
+              debtId: d.id,
+              amount: chunk,
+              paidAt: occurredMillis,
+              walletId: const Value(null),
+              pocketId: const Value(null),
+              note: Value(theyOweNote),
+            ),
+          );
+          theyOwePaymentIds.add(payId);
+        } else {
+          final refWalletId =
+              d.walletId ?? fallbackWalletId ?? firstActiveWallet?.id;
+          if (refWalletId == null) {
+            final payId = await into(debtPayments).insert(
+              DebtPaymentsCompanion.insert(
+                debtId: d.id,
+                amount: chunk,
+                paidAt: occurredMillis,
+                walletId: const Value(null),
+                pocketId: const Value(null),
+                note: Value(theyOweNote),
+              ),
+            );
+            theyOwePaymentIds.add(payId);
+          } else {
+            final payId = await into(debtPayments).insert(
+              DebtPaymentsCompanion.insert(
+                debtId: d.id,
+                amount: chunk,
+                paidAt: occurredMillis,
+                walletId: Value(refWalletId),
+                pocketId: Value(d.pocketId),
+                note: Value(theyOweNote),
+              ),
+            );
+            theyOwePaymentIds.add(payId);
+
+            final txId = await into(transactions).insert(
+              TransactionsCompanion.insert(
+                type: 'expense',
+                amount: chunk,
+                categoryId: Value(effectiveCategoryId),
+                walletId: refWalletId,
+                pocketId: Value(expensePocketId),
+                note: Value(theyOweNote),
+                itemName: Value(baseExpenseItem),
+                merchantName: Value(
+                  TextFormatter.toSmartTitleCase(person.name),
+                ),
+                splitGroupId: Value(useSplitGroup ? offsetGroupId : null),
+                externalRef: Value('debt_offset:$payId'),
+                occurredAt: occurredMillis,
+                dayKey: dayKey,
+                createdAt: nowMillis + i,
+                updatedAt: nowMillis + i,
+              ),
+            );
+            expenseTxIds.add(txId);
+          }
+        }
+
+        await _recalculateDebtStatus(d.id);
+      }
+
+      return DebtOffsetResult(
+        offsetAmount: offsetAmt,
+        iOwePaymentIds: iOwePaymentIds,
+        theyOwePaymentIds: theyOwePaymentIds,
+        expenseTxIds: expenseTxIds,
+        splitGroupId: useSplitGroup && expenseTxIds.length > 1
+            ? offsetGroupId
+            : null,
+      );
+    });
+  }
+
   /// Seragamkan seluruh nama/judul/merchant/orang lama di database ke Smart Title Case
   /// (tanpa mengubah kolom catatan/`note`). Aman dijalankan berulang (idempoten).
   Future<int> normalizeAllExistingNamesToTitleCase() async {
@@ -4146,6 +4883,7 @@ FROM wallet_pockets p
             (t) => t.externalRef.isIn([
               'debt_payment:$paymentId',
               'debt_forgive:$paymentId',
+              'debt_offset:$paymentId',
             ]),
           ))
           .go();
@@ -4164,6 +4902,7 @@ FROM wallet_pockets p
         for (final p in pays) ...[
           'debt_payment:${p.id}',
           'debt_forgive:${p.id}',
+          'debt_offset:${p.id}',
         ],
       ];
       await (delete(transactions)..where((t) => t.externalRef.isIn(refs))).go();

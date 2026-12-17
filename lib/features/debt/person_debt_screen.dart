@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/constants/app_colors.dart';
@@ -8,6 +10,7 @@ import 'package:sakuin/core/widgets/amount_text.dart';
 import 'package:sakuin/features/debt/batch_settle_debt_sheet.dart';
 import 'package:sakuin/features/debt/debt_detail_screen.dart';
 import 'package:sakuin/features/debt/debt_form_sheet.dart';
+import 'package:sakuin/features/debt/debt_offset_sheet.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
 
 class PersonDebtScreen extends ConsumerWidget {
@@ -37,6 +40,9 @@ class PersonDebtScreen extends ConsumerWidget {
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
 
+    final canOffset = iOwe > 0 && theyOwe > 0;
+    final offsetableAmount = math.min(iOwe, theyOwe);
+
     String summaryLine;
     if (net > 0) {
       summaryLine =
@@ -44,6 +50,9 @@ class PersonDebtScreen extends ConsumerWidget {
     } else if (net < 0) {
       summaryLine =
           'Kamu berutang ${CurrencyFormatter.format(net.abs())} ke ${person.name}';
+    } else if (canOffset) {
+      summaryLine =
+          'Saldo bersih impas (bisa potong silang ${CurrencyFormatter.format(offsetableAmount)})';
     } else {
       summaryLine = 'Tidak ada sisa hutang aktif dengan ${person.name}';
     }
@@ -57,6 +66,12 @@ class PersonDebtScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text(person.name),
         actions: [
+          if (canOffset)
+            IconButton(
+              tooltip: 'Potong silang utang & piutang',
+              icon: const Icon(Icons.compare_arrows_rounded),
+              onPressed: () => showDebtOffsetSheet(context, person: person),
+            ),
           if (openDebts.isNotEmpty)
             IconButton(
               tooltip: 'Lunasi beberapa item sekaligus',
@@ -93,6 +108,13 @@ class PersonDebtScreen extends ConsumerWidget {
                   Text('Saldo Bersih', style: tt.labelMedium),
                   const SizedBox(height: 6),
                   Text(summaryLine, style: tt.titleLarge),
+                  if (canOffset) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Piutang ${CurrencyFormatter.format(theyOwe)} • Hutang Saya ${CurrencyFormatter.format(iOwe)}',
+                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
                   if (person.phone != null && person.phone!.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Text(
@@ -100,8 +122,25 @@ class PersonDebtScreen extends ConsumerWidget {
                       style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                     ),
                   ],
-                  if (openDebts.isNotEmpty) ...[
+                  if (canOffset) ...[
                     const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: () =>
+                            showDebtOffsetSheet(context, person: person),
+                        icon: const Icon(
+                          Icons.compare_arrows_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          'Potong Silang / Imbangkan (${CurrencyFormatter.format(offsetableAmount)})',
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (openDebts.isNotEmpty) ...[
+                    SizedBox(height: canOffset ? 8 : 12),
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton.tonalIcon(

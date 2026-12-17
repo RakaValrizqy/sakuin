@@ -294,3 +294,108 @@ final savingsGrowthProvider = FutureProvider<List<MonthlyGrowthPoint>>((
 
   return pointsReversed.reversed.toList();
 });
+
+({int startMillis, int endMillis}) periodMillisRange(DatePeriod period) {
+  final startMillis = DateTime(
+    period.start.year,
+    period.start.month,
+    period.start.day,
+  ).toUtc().millisecondsSinceEpoch;
+  final endMillis = DateTime(
+    period.end.year,
+    period.end.month,
+    period.end.day,
+    23,
+    59,
+    59,
+    999,
+  ).toUtc().millisecondsSinceEpoch;
+  return (startMillis: startMillis, endMillis: endMillis);
+}
+
+final pocketInflowReportProvider = FutureProvider<List<PocketInflowSummary>>((
+  ref,
+) async {
+  final db = ref.watch(appDatabaseProvider);
+  final period = ref.watch(activeReportPeriodProvider);
+  final allPockets =
+      ref.watch(allActivePocketsProvider).valueOrNull ?? const [];
+  ref.watch(transactionRevisionProvider);
+
+  if (allPockets.isEmpty) return const [];
+
+  final range = periodMillisRange(period);
+  return db.getPocketInflowSummary(
+    startMillis: range.startMillis,
+    endMillis: range.endMillis,
+    startDayKey: period.startDayKey,
+    endDayKey: period.endDayKey,
+  );
+});
+
+final selectedInflowPocketIdProvider = StateProvider<int?>((ref) => null);
+
+typedef PocketMonthlyInflowData = ({
+  WalletPocket pocket,
+  List<MonthlyPocketInflowPoint> points,
+  int averageInflow,
+});
+
+final pocketMonthlyInflowProvider = FutureProvider<PocketMonthlyInflowData?>((
+  ref,
+) async {
+  final db = ref.watch(appDatabaseProvider);
+  final startDay = ref.watch(settingsProvider.select((s) => s.periodStartDay));
+  final todayKey = ref.watch(currentDayKeyProvider);
+  final allPockets =
+      ref.watch(allActivePocketsProvider).valueOrNull ?? const [];
+  final selectedId = ref.watch(selectedInflowPocketIdProvider);
+  ref.watch(transactionRevisionProvider);
+
+  if (allPockets.isEmpty) return null;
+
+  PocketWithBalance? chosen;
+  if (selectedId != null) {
+    for (final p in allPockets) {
+      if (p.pocket.id == selectedId) {
+        chosen = p;
+        break;
+      }
+    }
+  }
+  if (chosen == null) {
+    for (final p in allPockets) {
+      final lower = p.pocket.name.toLowerCase();
+      if (lower.contains('tabung') ||
+          lower.contains('darurat') ||
+          lower.contains('saving')) {
+        chosen = p;
+        break;
+      }
+    }
+  }
+  chosen ??= allPockets.first;
+
+  final today = AppDateUtils.fromDayKey(todayKey);
+  final periodsDesc = <DatePeriod>[];
+  var cursor = AppDateUtils.periodForDate(today, startDay);
+  periodsDesc.add(cursor);
+  for (var i = 1; i < 6; i++) {
+    cursor = AppDateUtils.previousPeriod(
+      cursor,
+      startDay,
+      isMonthlyCycle: true,
+    );
+    periodsDesc.add(cursor);
+  }
+  final periods = periodsDesc.reversed.toList();
+
+  final points = await db.getPocketMonthlyInflowHistory(
+    pocketId: chosen.pocket.id,
+    periods: periods,
+  );
+  final totalInflow = points.fold<int>(0, (sum, pt) => sum + pt.inflow);
+  final averageInflow = points.isEmpty ? 0 : totalInflow ~/ points.length;
+
+  return (pocket: chosen.pocket, points: points, averageInflow: averageInflow);
+});

@@ -306,6 +306,55 @@ class DebtActions {
     return result;
   }
 
+  /// Potong silang (imbangkan) Hutang Saya (`i_owe`) dengan Piutang (`they_owe`)
+  /// milik satu orang yang sama secara atomik.
+  Future<DebtOffsetResult> offsetPersonDebts({
+    required int personId,
+    List<int>? iOweDebtIds,
+    List<int>? theyOweDebtIds,
+    int? amountOverride,
+    required DateTime occurredAt,
+    bool recordIOweAsExpense = true,
+    int? categoryId,
+    int? expensePocketId,
+    int? fallbackWalletId,
+    String note = '',
+  }) async {
+    final effectiveCatId = recordIOweAsExpense
+        ? (categoryId ?? await _db.findCategoryIdByName('Lainnya', 'expense'))
+        : null;
+    final result = await _db.offsetPersonDebts(
+      personId: personId,
+      iOweDebtIds: iOweDebtIds,
+      theyOweDebtIds: theyOweDebtIds,
+      amountOverride: amountOverride,
+      occurredAt: occurredAt,
+      recordIOweAsExpense: recordIOweAsExpense,
+      categoryId: effectiveCatId,
+      expensePocketId: expensePocketId,
+      fallbackWalletId: fallbackWalletId,
+      note: note,
+    );
+    _bumpRevision();
+
+    final personDebts = await _db.getDebtsWithSummary(personId: personId);
+    for (final d in personDebts) {
+      if (d.debt.status == 'settled' || d.remaining <= 0) {
+        await _notif.cancelDebtReminder(d.debt.id);
+      } else if (d.debt.dueDate != null) {
+        await _notif.scheduleDebtReminder(
+          debtId: d.debt.id,
+          personName: d.person.name,
+          direction: d.debt.direction,
+          remaining: d.remaining,
+          dueDate: DateTime.fromMillisecondsSinceEpoch(d.debt.dueDate!)
+              .toLocal(),
+        );
+      }
+    }
+    return result;
+  }
+
   /// Lepaskan tautan dompet langsung pada pembayaran lama agar breakdown ke transaksi
   /// biasa / pecah item tidak memotong saldo dompet dua kali.
   Future<int> clearDirectWalletLinksOnDebtPayments(int debtId) async {
