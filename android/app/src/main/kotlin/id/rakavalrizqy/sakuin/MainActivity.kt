@@ -36,24 +36,42 @@ class MainActivity : FlutterFragmentActivity() {
         private const val UPDATER_CHANNEL = "id.rakavalrizqy.sakuin/updater"
         private const val RECEIPT_CHANNEL = "id.rakavalrizqy.sakuin/receipt"
         private const val NOTIF_CAPTURE_CHANNEL = "id.rakavalrizqy.sakuin/notif_capture"
+        private const val WIDGET_CHANNEL = "id.rakavalrizqy.sakuin/widget"
         private const val REQ_CAPTURE_PHOTO = 7101
         private const val REQ_PICK_IMAGE = 7102
     }
 
     private var receiptChannel: MethodChannel? = null
+    private var widgetChannel: MethodChannel? = null
     private var pendingImageResult: MethodChannel.Result? = null
     private var currentCameraFile: File? = null
     private var pendingSharedImagePath: String? = null
+    private var pendingWidgetAction: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleIncomingShareIntent(intent, notifyFlutter = false)
+        handleWidgetIntent(intent, notifyFlutter = false)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingShareIntent(intent, notifyFlutter = true)
+        handleWidgetIntent(intent, notifyFlutter = true)
+    }
+
+    private fun handleWidgetIntent(intent: Intent?, notifyFlutter: Boolean) {
+        val action = intent?.getStringExtra(SakuinWidgetProvider.EXTRA_WIDGET_ACTION)
+        if (action.isNullOrBlank()) return
+        intent.removeExtra(SakuinWidgetProvider.EXTRA_WIDGET_ACTION)
+        if (notifyFlutter && widgetChannel != null) {
+            runOnUiThread {
+                widgetChannel?.invokeMethod("onWidgetAction", action)
+            }
+        } else {
+            pendingWidgetAction = action
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -76,6 +94,45 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        widgetChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, WIDGET_CHANNEL)
+        widgetChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "updateWidget" -> {
+                    val prefs = getSharedPreferences(SakuinWidgetProvider.PREFS_NAME, MODE_PRIVATE)
+                    prefs.edit()
+                        .putString(
+                            SakuinWidgetProvider.KEY_SAFE_TEXT,
+                            call.argument<String>("safeText") ?: "Rp 0",
+                        )
+                        .putString(
+                            SakuinWidgetProvider.KEY_DAYS_TEXT,
+                            call.argument<String>("daysText") ?: "",
+                        )
+                        .putString(
+                            SakuinWidgetProvider.KEY_SUBTITLE,
+                            call.argument<String>("subtitle") ?: "",
+                        )
+                        .putString(
+                            SakuinWidgetProvider.KEY_PERSONAL_BALANCE,
+                            call.argument<String>("personalBalance") ?: "",
+                        )
+                        .putBoolean(
+                            SakuinWidgetProvider.KEY_IS_OVER_LIMIT,
+                            call.argument<Boolean>("isOverLimit") ?: false,
+                        )
+                        .apply()
+                    SakuinWidgetProvider.updateAllWidgets(this)
+                    result.success(true)
+                }
+                "consumePendingWidgetAction" -> {
+                    val act = pendingWidgetAction
+                    pendingWidgetAction = null
+                    result.success(act)
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATER_CHANNEL)
             .setMethodCallHandler { call, result ->

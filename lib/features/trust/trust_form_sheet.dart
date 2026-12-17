@@ -9,6 +9,7 @@ import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
+import 'package:sakuin/core/widgets/attachment_picker_card.dart';
 import 'package:sakuin/core/widgets/nominal_shortcut_bar.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
 import 'package:sakuin/features/trust/trust_providers.dart';
@@ -468,11 +469,14 @@ class _RecordToTrustFundSheet extends ConsumerStatefulWidget {
 class _RecordToTrustFundSheetState
     extends ConsumerState<_RecordToTrustFundSheet> {
   final _amountCtrl = TextEditingController();
+  final _unitPriceCtrl = TextEditingController();
   final _titleCtrl = TextEditingController();
   final _merchantCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
 
   late String _entryType;
+  int _quantity = 1;
+  String? _attachmentPath;
   int? _fundId;
   int? _walletId;
   late DateTime _occurredAt;
@@ -507,10 +511,29 @@ class _RecordToTrustFundSheetState
   @override
   void dispose() {
     _amountCtrl.dispose();
+    _unitPriceCtrl.dispose();
     _titleCtrl.dispose();
     _merchantCtrl.dispose();
     _noteCtrl.dispose();
     super.dispose();
+  }
+
+  void _changeTrustQty(int nextQty) {
+    final safe = nextQty.clamp(1, 999);
+    final total = AmountParser.parse(_amountCtrl.text) ?? 0;
+    final unit =
+        AmountParser.parse(_unitPriceCtrl.text) ??
+        (total > 0 ? (total ~/ _quantity) : 0);
+    setState(() {
+      _quantity = safe;
+      if (unit > 0) {
+        _unitPriceCtrl.text = CurrencyFormatter.format(unit, withSymbol: false);
+        _amountCtrl.text = CurrencyFormatter.format(
+          unit * _quantity,
+          withSymbol: false,
+        );
+      }
+    });
   }
 
   Future<void> _createFundInline() async {
@@ -543,12 +566,22 @@ class _RecordToTrustFundSheetState
 
     setState(() => _saving = true);
     try {
+      final parsedUnit = AmountParser.parse(_unitPriceCtrl.text);
+      final effectiveQty = _entryType == 'spend' ? _quantity : 1;
+      final effectiveUnit = _entryType == 'spend'
+          ? (parsedUnit != null && parsedUnit > 0
+                ? parsedUnit
+                : (effectiveQty > 1 ? (amount ~/ effectiveQty) : null))
+          : null;
       await ref
           .read(trustActionsProvider)
           .addEntry(
             trustFundId: _fundId!,
             entryType: _entryType,
             amount: amount,
+            quantity: effectiveQty,
+            unitPrice: effectiveUnit,
+            attachmentPath: _attachmentPath,
             walletId: _walletId!,
             title: _titleCtrl.text.trim(),
             merchantName: _merchantCtrl.text.trim(),
@@ -727,14 +760,105 @@ class _RecordToTrustFundSheetState
                       filled: false,
                       isDense: true,
                     ),
-                    onChanged: (_) => setState(() {}),
+                    onChanged: (_) => setState(() {
+                      final total = AmountParser.parse(_amountCtrl.text) ?? 0;
+                      if (_quantity > 1 && total > 0) {
+                        _unitPriceCtrl.text = CurrencyFormatter.format(
+                          total ~/ _quantity,
+                          withSymbol: false,
+                        );
+                      }
+                    }),
                   ),
                   const SizedBox(height: 6),
                   NominalShortcutBar(
                     controller: _amountCtrl,
                     hapticsEnabled: haptics,
-                    onChanged: () => setState(() {}),
+                    onChanged: () => setState(() {
+                      final total = AmountParser.parse(_amountCtrl.text) ?? 0;
+                      if (_quantity > 1 && total > 0) {
+                        _unitPriceCtrl.text = CurrencyFormatter.format(
+                          total ~/ _quantity,
+                          withSymbol: false,
+                        );
+                      }
+                    }),
                   ),
+                  if (!isDeposit && !isRefund) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Container(
+                          decoration: BoxDecoration(
+                            color: cs.surface.withValues(alpha: 0.7),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Kurangi qty',
+                                visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints(
+                                  minWidth: 30,
+                                  minHeight: 30,
+                                ),
+                                icon: const Icon(
+                                  Icons.remove_rounded,
+                                  size: 16,
+                                ),
+                                onPressed: _quantity > 1
+                                    ? () => _changeTrustQty(_quantity - 1)
+                                    : null,
+                              ),
+                              Text(
+                                '${_quantity}x',
+                                style: tt.labelLarge?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: accentColor,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Tambah qty',
+                                visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints(
+                                  minWidth: 30,
+                                  minHeight: 30,
+                                ),
+                                icon: const Icon(Icons.add_rounded, size: 16),
+                                onPressed: () => _changeTrustQty(_quantity + 1),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _unitPriceCtrl,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              ThousandsSeparatorInputFormatter(),
+                            ],
+                            onChanged: (_) => setState(() {
+                              final u =
+                                  AmountParser.parse(_unitPriceCtrl.text) ?? 0;
+                              if (u > 0) {
+                                _amountCtrl.text = CurrencyFormatter.format(
+                                  u * _quantity,
+                                  withSymbol: false,
+                                );
+                              }
+                            }),
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              labelText: 'Harga / item',
+                              prefixText: 'Rp ',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -799,6 +923,14 @@ class _RecordToTrustFundSheetState
                 labelText: 'Catatan (opsional)',
                 prefixIcon: Icon(Icons.notes_rounded),
               ),
+            ),
+            const SizedBox(height: 10),
+            AttachmentPickerCard(
+              attachmentPath: _attachmentPath,
+              caption: _titleCtrl.text.trim().isNotEmpty
+                  ? _titleCtrl.text.trim()
+                  : 'Bukti Dana Titipan',
+              onChanged: (p) => setState(() => _attachmentPath = p),
             ),
             const SizedBox(height: 8),
 

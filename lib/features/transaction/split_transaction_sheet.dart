@@ -62,26 +62,74 @@ Future<bool?> showSplitNewTransactionSheet(
 class _SplitRowData {
   _SplitRowData({
     String name = '',
+    int quantity = 1,
+    String unitPriceText = '',
     String amountText = '',
     this.categoryId,
     this.pocketId,
     String note = '',
-  }) : nameCtrl = TextEditingController(text: name),
+  }) : quantity = quantity < 1 ? 1 : quantity,
+       nameCtrl = TextEditingController(text: name),
+       unitPriceCtrl = TextEditingController(text: unitPriceText),
        amountCtrl = TextEditingController(text: amountText),
        noteCtrl = TextEditingController(text: note),
        nameFocus = FocusNode();
 
   final TextEditingController nameCtrl;
+  final TextEditingController unitPriceCtrl;
   final TextEditingController amountCtrl;
   final TextEditingController noteCtrl;
   final FocusNode nameFocus;
+  int quantity;
   int? categoryId;
   int? pocketId;
 
   int get parsedAmount => AmountParser.parse(amountCtrl.text) ?? 0;
+  int? get parsedUnitPrice {
+    final u = AmountParser.parse(unitPriceCtrl.text);
+    if (u != null && u > 0) return u;
+    final total = parsedAmount;
+    return quantity > 1 && total > 0 ? (total ~/ quantity) : null;
+  }
+
+  void setQuantity(int nextQty) {
+    final safe = nextQty.clamp(1, 999);
+    final unit =
+        AmountParser.parse(unitPriceCtrl.text) ??
+        (parsedAmount > 0 ? (parsedAmount ~/ quantity) : 0);
+    quantity = safe;
+    if (unit > 0) {
+      unitPriceCtrl.text = CurrencyFormatter.format(unit, withSymbol: false);
+      amountCtrl.text = CurrencyFormatter.format(
+        unit * quantity,
+        withSymbol: false,
+      );
+    }
+  }
+
+  void syncFromUnitPrice() {
+    final unit = AmountParser.parse(unitPriceCtrl.text) ?? 0;
+    if (unit > 0) {
+      amountCtrl.text = CurrencyFormatter.format(
+        unit * quantity,
+        withSymbol: false,
+      );
+    }
+  }
+
+  void syncFromTotal() {
+    final total = parsedAmount;
+    if (quantity > 1 && total > 0) {
+      unitPriceCtrl.text = CurrencyFormatter.format(
+        total ~/ quantity,
+        withSymbol: false,
+      );
+    }
+  }
 
   void dispose() {
     nameCtrl.dispose();
+    unitPriceCtrl.dispose();
     amountCtrl.dispose();
     noteCtrl.dispose();
     nameFocus.dispose();
@@ -175,9 +223,16 @@ class _SplitTransactionSheetState extends ConsumerState<SplitTransactionSheet> {
               !_isGenericMerchant(s.merchantName)) {
             _merchantCtrl.text = s.merchantName!.trim();
           }
+          final sQty = s.quantity < 1 ? 1 : s.quantity;
+          final sUnit =
+              s.unitPrice ?? (sQty > 1 ? (s.amount ~/ sQty) : s.amount);
           _rows.add(
             _SplitRowData(
               name: s.itemName ?? '',
+              quantity: sQty,
+              unitPriceText: sUnit > 0
+                  ? CurrencyFormatter.format(sUnit, withSymbol: false)
+                  : '',
               amountText: CurrencyFormatter.format(s.amount, withSymbol: false),
               categoryId: s.categoryId,
               pocketId: s.pocketId,
@@ -394,6 +449,8 @@ class _SplitTransactionSheetState extends ConsumerState<SplitTransactionSheet> {
       validComponents.add(
         SplitComponentInput(
           itemName: name,
+          quantity: r.quantity,
+          unitPrice: r.parsedUnitPrice,
           amount: amt,
           categoryId: r.categoryId,
           pocketId: r.pocketId,
@@ -785,6 +842,85 @@ class _SplitTransactionSheetState extends ConsumerState<SplitTransactionSheet> {
                                 const SizedBox(height: 10),
                                 Row(
                                   children: [
+                                    Container(
+                                      decoration: BoxDecoration(
+                                        color: cs.surfaceContainerHighest
+                                            .withValues(alpha: 0.55),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            tooltip: 'Kurangi qty',
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            constraints: const BoxConstraints(
+                                              minWidth: 30,
+                                              minHeight: 30,
+                                            ),
+                                            icon: const Icon(
+                                              Icons.remove_rounded,
+                                              size: 16,
+                                            ),
+                                            onPressed: row.quantity > 1
+                                                ? () => setState(
+                                                    () => row.setQuantity(
+                                                      row.quantity - 1,
+                                                    ),
+                                                  )
+                                                : null,
+                                          ),
+                                          Text(
+                                            '${row.quantity}x',
+                                            style: tt.labelLarge?.copyWith(
+                                              fontWeight: FontWeight.w800,
+                                              color: cs.primary,
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: 'Tambah qty',
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            constraints: const BoxConstraints(
+                                              minWidth: 30,
+                                              minHeight: 30,
+                                            ),
+                                            icon: const Icon(
+                                              Icons.add_rounded,
+                                              size: 16,
+                                            ),
+                                            onPressed: () => setState(
+                                              () => row.setQuantity(
+                                                row.quantity + 1,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: row.unitPriceCtrl,
+                                        keyboardType: TextInputType.number,
+                                        inputFormatters: [
+                                          ThousandsSeparatorInputFormatter(),
+                                        ],
+                                        onChanged: (_) =>
+                                            setState(row.syncFromUnitPrice),
+                                        decoration: const InputDecoration(
+                                          labelText: 'Harga / item',
+                                          prefixText: 'Rp ',
+                                          isDense: true,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
                                     Expanded(
                                       child: TextField(
                                         controller: row.amountCtrl,
@@ -792,9 +928,10 @@ class _SplitTransactionSheetState extends ConsumerState<SplitTransactionSheet> {
                                         inputFormatters: [
                                           ThousandsSeparatorInputFormatter(),
                                         ],
-                                        onChanged: (_) => setState(() {}),
+                                        onChanged: (_) =>
+                                            setState(row.syncFromTotal),
                                         decoration: const InputDecoration(
-                                          labelText: 'Nominal',
+                                          labelText: 'Total item',
                                           prefixText: 'Rp ',
                                           hintText: '15.000',
                                           isDense: true,

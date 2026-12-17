@@ -19,6 +19,8 @@ import 'package:sakuin/features/qris/qris_inbox_screen.dart';
 import 'package:sakuin/features/receipt/receipt_scanner_screen.dart';
 import 'package:sakuin/features/recurring/recurring_service.dart';
 import 'package:sakuin/features/settings/backup_screen.dart';
+import 'package:sakuin/features/template/template_list_screen.dart';
+import 'package:sakuin/features/template/template_providers.dart';
 import 'package:sakuin/features/transaction/transaction_form_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_list_screen.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
@@ -104,6 +106,8 @@ class HomeScreen extends ConsumerWidget {
         ref.watch(currentPeriodSummaryProvider).valueOrNull ??
         const PeriodSummary(income: 0, expense: 0);
     final quickItems = ref.watch(quickItemsProvider).valueOrNull ?? const [];
+    final templates =
+        ref.watch(transactionTemplatesProvider).valueOrNull ?? const [];
     final recentTxs =
         ref.watch(recentTransactionsProvider).valueOrNull ?? const [];
     final debtTotals = ref.watch(debtTotalsProvider);
@@ -421,6 +425,81 @@ class HomeScreen extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 18),
+
+          // 3b. Paket Transaksi Multi-Item Cepat (jika sudah ada paket)
+          if (templates.isNotEmpty) ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Paket Transaksi', style: tt.titleMedium),
+                TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const TemplateListScreen(),
+                    ),
+                  ),
+                  child: const Text('Kelola'),
+                ),
+              ],
+            ),
+            SizedBox(
+              height: 46,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: templates.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, idx) {
+                  final item = templates[idx];
+                  return ActionChip(
+                    avatar: Icon(
+                      Icons.layers_rounded,
+                      size: 16,
+                      color: cs.primary,
+                    ),
+                    label: Text(
+                      '${item.template.name} • ${CurrencyFormatter.formatCompact(item.totalAmount)}',
+                    ),
+                    onPressed: () async {
+                      final wallets =
+                          ref.read(walletsWithBalancesProvider).valueOrNull ??
+                          const [];
+                      if (wallets.isEmpty) return;
+                      final wId =
+                          (item.template.defaultWalletId != null &&
+                              wallets.any(
+                                (w) =>
+                                    w.wallet.id ==
+                                    item.template.defaultWalletId,
+                              ))
+                          ? item.template.defaultWalletId!
+                          : wallets.first.wallet.id;
+                      await ref
+                          .read(templateActionsProvider)
+                          .applyTemplate(
+                            templateId: item.template.id,
+                            walletId: wId,
+                          );
+                      AppHaptics.medium(
+                        ref.read(settingsProvider).hapticsEnabled,
+                      );
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context)
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Paket "${item.template.name}" (${CurrencyFormatter.format(item.totalAmount)}) tersimpan',
+                              ),
+                            ),
+                          );
+                      }
+                    },
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
 
           // 4. Item Cepat (Anti Input Berulang)
           if (quickItems.isNotEmpty) ...[

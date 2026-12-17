@@ -186,6 +186,21 @@ final paginatedTransactionsProvider =
       return PaginatedTransactionsNotifier(db, filter);
     });
 
+final filteredTransactionsSummaryProvider =
+    FutureProvider<FilteredTransactionsSummary>((ref) {
+      final db = ref.watch(appDatabaseProvider);
+      final filter = ref.watch(transactionFilterProvider);
+      ref.watch(transactionRevisionProvider);
+      return db.getFilteredTransactionsSummary(
+        startDayKey: filter.startDayKey,
+        endDayKey: filter.endDayKey,
+        type: filter.type,
+        categoryId: filter.categoryId,
+        walletId: filter.walletId,
+        searchQuery: filter.searchQuery,
+      );
+    });
+
 final transactionActionsProvider = Provider<TransactionActions>((ref) {
   return TransactionActions(ref);
 });
@@ -214,6 +229,10 @@ class TransactionActions {
     String? itemName,
     String? merchantName,
     String? externalRef,
+    int quantity = 1,
+    int? unitPrice,
+    String? attachmentPath,
+    bool clearAttachment = false,
     required DateTime occurredAt,
     int? existingId,
   }) async {
@@ -230,6 +249,10 @@ class TransactionActions {
       itemName: itemName,
       merchantName: merchantName,
       externalRef: externalRef,
+      quantity: quantity,
+      unitPrice: unitPrice,
+      attachmentPath: attachmentPath,
+      clearAttachment: clearAttachment,
       occurredAt: occurredAt,
       existingId: existingId,
     );
@@ -249,6 +272,7 @@ class TransactionActions {
     required DateTime occurredAt,
     required List<SplitComponentInput> components,
     String? merchantName,
+    String? attachmentPath,
     int? replaceSingleTransactionId,
     String? existingSplitGroupId,
     String? externalRef,
@@ -259,6 +283,7 @@ class TransactionActions {
       occurredAt: occurredAt,
       components: components,
       merchantName: merchantName,
+      attachmentPath: attachmentPath,
       replaceSingleTransactionId: replaceSingleTransactionId,
       existingSplitGroupId: existingSplitGroupId,
       externalRef: externalRef,

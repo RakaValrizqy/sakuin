@@ -7,6 +7,7 @@ import 'package:sakuin/core/services/settings_service.dart';
 import 'package:sakuin/core/utils/amount_parser.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
+import 'package:sakuin/core/utils/savings_goal_calculator.dart';
 import 'package:sakuin/core/utils/spending_insights_calculator.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
@@ -39,9 +40,18 @@ class PocketGroupDetailScreen extends ConsumerStatefulWidget {
 
 class _PocketGroupDetailScreenState
     extends ConsumerState<PocketGroupDetailScreen> {
+  final _simMonthlyCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _simMonthlyCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _editGroupTarget(
     List<PocketWithBalance> groupPockets,
     int currentTarget,
+    int? currentTargetDate,
   ) async {
     if (groupPockets.isEmpty) return;
     final ctrl = TextEditingController(
@@ -49,70 +59,163 @@ class _PocketGroupDetailScreenState
           ? CurrencyFormatter.format(currentTarget, withSymbol: false)
           : '',
     );
+    DateTime? pickedDate = currentTargetDate != null
+        ? AppDateUtils.fromDayKey(currentTargetDate)
+        : null;
     final haptics = ref.read(settingsProvider).hapticsEnabled;
 
-    final result = await showDialog<int?>(
+    final result = await showDialog<({int amount, int? dateKey})?>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Target Pos ${widget.initialTitle}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Atur target saldo gabungan untuk pos ini (kosongkan atau isi 0 untuk menghapus target).',
-              style: Theme.of(ctx).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: ctrl,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              inputFormatters: [ThousandsSeparatorInputFormatter()],
-              decoration: const InputDecoration(
-                labelText: 'Target saldo',
-                prefixText: 'Rp ',
-                hintText: 'Contoh: 5.000.000',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final now = DateTime.now();
+          return AlertDialog(
+            title: Text('Target & Kalkulator ${widget.initialTitle}'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Atur target saldo & tanggal pencapaian untuk menghitung saran setoran tabungan otomatis.',
+                    style: Theme.of(ctx).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: ctrl,
+                    autofocus: true,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [ThousandsSeparatorInputFormatter()],
+                    decoration: const InputDecoration(
+                      labelText: 'Target saldo',
+                      prefixText: 'Rp ',
+                      hintText: 'Contoh: 5.000.000',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  NominalShortcutBar(controller: ctrl, hapticsEnabled: haptics),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Target tanggal (opsional)',
+                    style: Theme.of(ctx).textTheme.labelMedium,
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        label: const Text('+3 bln'),
+                        onPressed: () => setDialogState(
+                          () => pickedDate = DateTime(
+                            now.year,
+                            now.month + 3,
+                            now.day,
+                          ),
+                        ),
+                      ),
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        label: const Text('+6 bln'),
+                        onPressed: () => setDialogState(
+                          () => pickedDate = DateTime(
+                            now.year,
+                            now.month + 6,
+                            now.day,
+                          ),
+                        ),
+                      ),
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        label: const Text('+1 thn'),
+                        onPressed: () => setDialogState(
+                          () => pickedDate = DateTime(
+                            now.year + 1,
+                            now.month,
+                            now.day,
+                          ),
+                        ),
+                      ),
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: const Icon(
+                          Icons.calendar_today_rounded,
+                          size: 14,
+                        ),
+                        label: Text(
+                          pickedDate != null
+                              ? AppDateUtils.formatShortDate(pickedDate!)
+                              : 'Pilih tanggal',
+                        ),
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate:
+                                pickedDate ??
+                                DateTime(now.year, now.month + 6, now.day),
+                            firstDate: now,
+                            lastDate: DateTime(now.year + 20),
+                          );
+                          if (picked != null) {
+                            setDialogState(() => pickedDate = picked);
+                          }
+                        },
+                      ),
+                      if (pickedDate != null)
+                        ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          label: const Text('Hapus tgl'),
+                          onPressed: () =>
+                              setDialogState(() => pickedDate = null),
+                        ),
+                    ],
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            NominalShortcutBar(controller: ctrl, hapticsEnabled: haptics),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, -1),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final parsed = AmountParser.parse(ctrl.text) ?? 0;
-              Navigator.pop(ctx, parsed > 0 ? parsed : 0);
-            },
-            child: const Text('Simpan'),
-          ),
-        ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final parsed = AmountParser.parse(ctrl.text) ?? 0;
+                  Navigator.pop(ctx, (
+                    amount: parsed > 0 ? parsed : 0,
+                    dateKey: pickedDate != null
+                        ? AppDateUtils.toDayKey(pickedDate!)
+                        : null,
+                  ));
+                },
+                child: const Text('Simpan'),
+              ),
+            ],
+          );
+        },
       ),
     );
     ctrl.dispose();
 
-    if (result == null || result == -1) return;
+    if (result == null) return;
     final db = ref.read(appDatabaseProvider);
-    // Simpan target gabungan pada pos pertama & bersihkan target duplikat di pos lain pada grup ini
-    // agar angka target gabungan selalu tepat sesuai input pengguna.
     final primaryId = groupPockets.first.pocket.id;
     for (final p in groupPockets) {
-      await db.updatePocketTargetAmount(
+      await db.updatePocketTarget(
         p.pocket.id,
-        p.pocket.id == primaryId ? (result > 0 ? result : null) : null,
+        targetAmount: p.pocket.id == primaryId
+            ? (result.amount > 0 ? result.amount : null)
+            : null,
+        targetDate: p.pocket.id == primaryId ? result.dateKey : null,
       );
     }
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            result > 0
-                ? 'Target diatur ke ${CurrencyFormatter.format(result)}'
+            result.amount > 0
+                ? 'Target diatur ke ${CurrencyFormatter.format(result.amount)}'
                 : 'Target dihapus',
           ),
         ),
@@ -158,6 +261,11 @@ class _PocketGroupDetailScreenState
         ? groupPockets.first.pocket.color
         : widget.initialColor;
 
+    final targetDateKey = groupPockets
+        .map((p) => p.pocket.targetDate)
+        .whereType<int>()
+        .firstOrNull;
+
     final period = AppDateUtils.periodForDate(DateTime.now(), startDay);
     final db = ref.read(appDatabaseProvider);
     final cs = Theme.of(context).colorScheme;
@@ -168,11 +276,15 @@ class _PocketGroupDetailScreenState
         title: Text('Pos $title'),
         actions: [
           IconButton(
-            tooltip: 'Atur target pos',
+            tooltip: 'Atur target & kalkulator tabungan',
             icon: const Icon(Icons.flag_outlined),
             onPressed: groupPockets.isEmpty
                 ? null
-                : () => _editGroupTarget(groupPockets, totalTarget),
+                : () => _editGroupTarget(
+                    groupPockets,
+                    totalTarget,
+                    targetDateKey,
+                  ),
           ),
         ],
       ),
@@ -294,6 +406,123 @@ class _PocketGroupDetailScreenState
                             color: cs.onSurfaceVariant,
                           ),
                         ),
+                        Builder(
+                          builder: (_) {
+                            final proj = SavingsGoalCalculator.calculate(
+                              currentBalance: totalBalance,
+                              targetAmount: totalTarget,
+                              targetDateDayKey: targetDateKey,
+                            );
+                            final simMonthly =
+                                AmountParser.parse(_simMonthlyCtrl.text) ?? 0;
+                            final simResult = simMonthly > 0
+                                ? SavingsGoalCalculator.estimateCompletion(
+                                    remainingAmount: proj.remainingAmount,
+                                    monthlyContribution: simMonthly,
+                                  )
+                                : null;
+                            return Container(
+                              margin: const EdgeInsets.only(top: 10),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: cs.surface.withValues(alpha: 0.72),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        Icons.calculate_outlined,
+                                        size: 16,
+                                        color: cs.primary,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          'Kalkulator Target Tabungan',
+                                          style: tt.labelLarge?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      TextButton(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                          ),
+                                        ),
+                                        onPressed: () => _editGroupTarget(
+                                          groupPockets,
+                                          totalTarget,
+                                          targetDateKey,
+                                        ),
+                                        child: const Text('Ubah'),
+                                      ),
+                                    ],
+                                  ),
+                                  if (proj.targetDate != null) ...[
+                                    Text(
+                                      proj.isAchieved
+                                          ? 'Target ${AppDateUtils.formatShortDate(proj.targetDate!)} sudah tercapai!'
+                                          : 'Target ${AppDateUtils.formatShortDate(proj.targetDate!)} (${proj.daysRemaining} hari lagi)',
+                                      style: tt.bodySmall?.copyWith(
+                                        color: cs.onSurfaceVariant,
+                                      ),
+                                    ),
+                                    if (!proj.isAchieved) ...[
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        'Saran setoran: ${CurrencyFormatter.format(proj.requiredPerMonth ?? 0)}/bulan (${CurrencyFormatter.format(proj.requiredPerDay ?? 0)}/hari)',
+                                        style: tt.bodyMedium?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: cs.primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ] else if (!proj.isAchieved) ...[
+                                    Text(
+                                      'Atur target tanggal untuk hitung saran setoran bulanan, atau simulasikan di bawah:',
+                                      style: tt.bodySmall?.copyWith(
+                                        color: cs.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                  if (!proj.isAchieved) ...[
+                                    const SizedBox(height: 8),
+                                    TextField(
+                                      controller: _simMonthlyCtrl,
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: [
+                                        ThousandsSeparatorInputFormatter(),
+                                      ],
+                                      onChanged: (_) => setState(() {}),
+                                      decoration: const InputDecoration(
+                                        isDense: true,
+                                        labelText:
+                                            'Simulasi: kalau nabung per bulan',
+                                        prefixText: 'Rp ',
+                                        hintText: 'Contoh: 500.000',
+                                      ),
+                                    ),
+                                    if (simResult != null) ...[
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        'Estimasi tercapai dalam ${simResult.monthsNeeded} bulan (${AppDateUtils.formatShortDate(simResult.estimatedDate)})',
+                                        style: tt.labelMedium?.copyWith(
+                                          color: AppColors.income(context),
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ],
+                              ),
+                            );
+                          },
+                        ),
                       ] else ...[
                         const SizedBox(height: 8),
                         TextButton.icon(
@@ -301,10 +530,15 @@ class _PocketGroupDetailScreenState
                             padding: EdgeInsets.zero,
                             visualDensity: VisualDensity.compact,
                           ),
-                          onPressed: () =>
-                              _editGroupTarget(groupPockets, totalTarget),
+                          onPressed: () => _editGroupTarget(
+                            groupPockets,
+                            totalTarget,
+                            targetDateKey,
+                          ),
                           icon: const Icon(Icons.flag_outlined, size: 16),
-                          label: const Text('Atur target saldo (opsional)'),
+                          label: const Text(
+                            'Atur target & kalkulator tabungan',
+                          ),
                         ),
                       ],
                       const Divider(height: 22),

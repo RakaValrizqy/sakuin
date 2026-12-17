@@ -11,6 +11,7 @@ import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/quick_input_parser.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
+import 'package:sakuin/core/widgets/attachment_picker_card.dart';
 import 'package:sakuin/core/widgets/category_icon.dart';
 import 'package:sakuin/core/widgets/nominal_shortcut_bar.dart';
 import 'package:sakuin/features/category/category_form_sheet.dart';
@@ -77,6 +78,7 @@ class TransactionFormSheet extends ConsumerStatefulWidget {
 class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
   late String _type; // 'expense' | 'income' | 'transfer'
   final _amountCtrl = TextEditingController();
+  final _unitPriceCtrl = TextEditingController();
   final _itemCtrl = TextEditingController();
   final _merchantCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
@@ -85,6 +87,9 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
   final _itemFocus = FocusNode();
   final _merchantFocus = FocusNode();
 
+  int _quantity = 1;
+  String? _attachmentPath;
+  bool _attachmentCleared = false;
   int? _categoryId;
   int? _walletId;
   int? _toWalletId;
@@ -112,6 +117,51 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
     );
   }
 
+  void _setUnitPriceValue(int unitPrice) {
+    final text = unitPrice > 0
+        ? CurrencyFormatter.format(unitPrice, withSymbol: false)
+        : '';
+    _unitPriceCtrl.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  void _changeQuantity(int newQty) {
+    final safeQty = newQty.clamp(1, 999);
+    if (safeQty == _quantity) return;
+    final currentUnit =
+        AmountParser.parse(_unitPriceCtrl.text) ??
+        (_parsedAmount > 0 ? (_parsedAmount ~/ _quantity) : 0);
+    setState(() {
+      _quantity = safeQty;
+      if (currentUnit > 0) {
+        _setUnitPriceValue(currentUnit);
+        _setAmountValue(currentUnit * _quantity);
+      }
+    });
+  }
+
+  void _onUnitPriceChanged() {
+    final unit = AmountParser.parse(_unitPriceCtrl.text) ?? 0;
+    setState(() {
+      if (unit > 0) {
+        _setAmountValue(unit * _quantity);
+      }
+    });
+  }
+
+  void _onTotalAmountChanged() {
+    final total = _parsedAmount;
+    setState(() {
+      if (_quantity > 1 && total > 0) {
+        _setUnitPriceValue(total ~/ _quantity);
+      } else if (_quantity == 1 && _unitPriceCtrl.text.isNotEmpty) {
+        _setUnitPriceValue(total);
+      }
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -120,7 +170,14 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
     if (widget.existing != null) {
       final tx = widget.existing!.transaction;
       _type = tx.type;
+      _quantity = tx.quantity < 1 ? 1 : tx.quantity;
       _setAmountValue(tx.amount);
+      if (tx.unitPrice != null && tx.unitPrice! > 0) {
+        _setUnitPriceValue(tx.unitPrice!);
+      } else if (_quantity > 1 && tx.amount > 0) {
+        _setUnitPriceValue(tx.amount ~/ _quantity);
+      }
+      _attachmentPath = tx.attachmentPath;
       _itemCtrl.text = tx.itemName ?? '';
       _merchantCtrl.text = tx.merchantName ?? '';
       _noteCtrl.text = tx.note;
@@ -138,7 +195,13 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
     } else if (widget.duplicateFrom != null) {
       final tx = widget.duplicateFrom!.transaction;
       _type = tx.type;
+      _quantity = tx.quantity < 1 ? 1 : tx.quantity;
       _setAmountValue(tx.amount);
+      if (tx.unitPrice != null && tx.unitPrice! > 0) {
+        _setUnitPriceValue(tx.unitPrice!);
+      } else if (_quantity > 1 && tx.amount > 0) {
+        _setUnitPriceValue(tx.amount ~/ _quantity);
+      }
       _itemCtrl.text = tx.itemName ?? '';
       _merchantCtrl.text = tx.merchantName ?? '';
       _noteCtrl.text = tx.note;
@@ -155,7 +218,10 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
     } else if (widget.prefillItem != null) {
       final item = widget.prefillItem!;
       _type = item.type;
-      _setAmountValue(item.lastAmount);
+      _quantity = 1;
+      final unit = item.lastUnitPrice ?? item.lastAmount;
+      _setAmountValue(unit);
+      if (unit > 0) _setUnitPriceValue(unit);
       _itemCtrl.text = item.displayName;
       _merchantCtrl.text = item.lastMerchantName ?? '';
       _noteCtrl.text = item.lastNote;
@@ -167,7 +233,13 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
     } else if (widget.prefillParsed != null) {
       final p = widget.prefillParsed!;
       _type = p.type;
+      _quantity = p.quantity < 1 ? 1 : p.quantity;
       _setAmountValue(p.amount);
+      if (p.unitPrice != null && p.unitPrice! > 0) {
+        _setUnitPriceValue(p.unitPrice!);
+      } else if (_quantity > 1 && p.amount > 0) {
+        _setUnitPriceValue(p.amount ~/ _quantity);
+      }
       _itemCtrl.text = p.itemName ?? '';
       _merchantCtrl.text = p.merchantName ?? '';
       _noteCtrl.text = p.note;
@@ -189,6 +261,7 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
   @override
   void dispose() {
     _amountCtrl.dispose();
+    _unitPriceCtrl.dispose();
     _itemCtrl.dispose();
     _merchantCtrl.dispose();
     _noteCtrl.dispose();
@@ -248,7 +321,14 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
           item.lastMerchantName!.trim().isNotEmpty) {
         _merchantCtrl.text = item.lastMerchantName!.trim();
       }
-      _setAmountValue(item.lastAmount);
+      final unit = item.lastUnitPrice ?? item.lastAmount;
+      if (_quantity > 1 && unit > 0) {
+        _setUnitPriceValue(unit);
+        _setAmountValue(unit * _quantity);
+      } else {
+        _setAmountValue(unit);
+        if (unit > 0) _setUnitPriceValue(unit);
+      }
       if (item.lastCategoryId != null) _categoryId = item.lastCategoryId;
       if (item.lastWalletId != null) _walletId = item.lastWalletId;
       _pocketId = item.lastPocketId;
@@ -422,12 +502,24 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
         ? _pocketId
         : null;
 
+    final unitParsed = AmountParser.parse(_unitPriceCtrl.text);
+    final effectiveQty = _type == 'transfer' ? 1 : _quantity;
+    final effectiveUnitPrice = _type == 'transfer'
+        ? null
+        : (unitParsed != null && unitParsed > 0
+              ? unitParsed
+              : (effectiveQty > 1 ? (amount ~/ effectiveQty) : null));
+
     await ref
         .read(transactionActionsProvider)
         .saveTransaction(
           existingId: widget.existing?.transaction.id,
           type: _type,
           amount: amount,
+          quantity: effectiveQty,
+          unitPrice: effectiveUnitPrice,
+          attachmentPath: _attachmentPath,
+          clearAttachment: _attachmentCleared && _attachmentPath == null,
           walletId: _walletId!,
           categoryId: _type == 'transfer' ? null : _categoryId,
           toWalletId: _type == 'transfer' ? _toWalletId : null,
@@ -689,14 +781,111 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                             vertical: 4,
                           ),
                         ),
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (_) => _onTotalAmountChanged(),
                       ),
                       const SizedBox(height: 8),
                       NominalShortcutBar(
                         controller: _amountCtrl,
                         hapticsEnabled: haptics,
-                        onChanged: () => setState(() {}),
+                        onChanged: _onTotalAmountChanged,
                       ),
+                      if (_type != 'transfer') ...[
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Container(
+                              decoration: BoxDecoration(
+                                color: cs.surface.withValues(alpha: 0.72),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 2,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Kurangi qty',
+                                    visualDensity: VisualDensity.compact,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 32,
+                                      minHeight: 32,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.remove_rounded,
+                                      size: 18,
+                                    ),
+                                    onPressed: _quantity > 1
+                                        ? () {
+                                            AppHaptics.selection(haptics);
+                                            _changeQuantity(_quantity - 1);
+                                          }
+                                        : null,
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                    ),
+                                    child: Text(
+                                      '${_quantity}x',
+                                      style: tt.titleSmall?.copyWith(
+                                        fontWeight: FontWeight.w800,
+                                        color: accentColor,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Tambah qty',
+                                    visualDensity: VisualDensity.compact,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 32,
+                                      minHeight: 32,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.add_rounded,
+                                      size: 18,
+                                    ),
+                                    onPressed: () {
+                                      AppHaptics.selection(haptics);
+                                      _changeQuantity(_quantity + 1);
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextField(
+                                controller: _unitPriceCtrl,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: [
+                                  ThousandsSeparatorInputFormatter(),
+                                ],
+                                onChanged: (_) => _onUnitPriceChanged(),
+                                style: tt.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  labelText: 'Harga / item',
+                                  prefixText: 'Rp ',
+                                  hintText: _parsedAmount > 0
+                                      ? CurrencyFormatter.format(
+                                          _parsedAmount ~/ _quantity,
+                                          withSymbol: false,
+                                        )
+                                      : '0',
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -1281,7 +1470,22 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                 ),
                 const SizedBox(height: 12),
 
-                // 7. Catatan (tersembunyi sampai diketuk)
+                // 7. Catatan & Lampiran Foto Struk / Bukti Transfer
+                AttachmentPickerCard(
+                  attachmentPath: _attachmentPath,
+                  caption: _itemCtrl.text.trim().isNotEmpty
+                      ? _itemCtrl.text.trim()
+                      : (_merchantCtrl.text.trim().isNotEmpty
+                            ? _merchantCtrl.text.trim()
+                            : 'Bukti Transaksi'),
+                  onChanged: (newPath) {
+                    setState(() {
+                      _attachmentPath = newPath;
+                      _attachmentCleared = newPath == null;
+                    });
+                  },
+                ),
+                const SizedBox(height: 10),
                 if (!_showNoteField)
                   Align(
                     alignment: Alignment.centerLeft,

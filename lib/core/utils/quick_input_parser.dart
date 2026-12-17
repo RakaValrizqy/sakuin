@@ -6,6 +6,8 @@ class QuickParsedTransaction {
   const QuickParsedTransaction({
     required this.type,
     required this.amount,
+    this.quantity = 1,
+    this.unitPrice,
     this.itemName,
     this.merchantName,
     this.walletId,
@@ -18,6 +20,8 @@ class QuickParsedTransaction {
 
   final String type; // 'expense' | 'income'
   final int amount;
+  final int quantity;
+  final int? unitPrice;
   final String? itemName;
   final String? merchantName;
   final int? walletId;
@@ -71,13 +75,25 @@ class QuickInputParser {
         ? 'income'
         : 'expense';
 
+    // 1b. Ekstrak kuantitas bilangan bulat (mis. "3x kopi 18rb", "telur 2x 3rb", "kopi x2 15k")
+    var quantity = 1;
+    final qtyResult = _extractQuantity(working);
+    if (qtyResult != null) {
+      quantity = qtyResult.quantity;
+      working = qtyResult.remaining;
+    }
+
     // 2. Ekstrak nominal (dukungan: 18rb, 18k, 1,5jt, 25.000, Rp 20000)
-    int amount = 0;
+    int rawAmount = 0;
     final amountResult = _extractAmount(working);
     if (amountResult != null) {
-      amount = amountResult.amount;
+      rawAmount = amountResult.amount;
       working = amountResult.remaining;
     }
+    int? unitPrice = quantity > 1 && rawAmount > 0 ? rawAmount : null;
+    int amount = quantity > 1 && rawAmount > 0
+        ? rawAmount * quantity
+        : rawAmount;
 
     // 3. Ekstrak merchant eksplisit via "@Nama Merchant" atau "di Nama Merchant"
     String? merchantName;
@@ -169,7 +185,16 @@ class QuickInputParser {
               )
               .firstOrNull;
       if (fuzzyItem != null) {
-        if (amount <= 0) amount = fuzzyItem.lastAmount;
+        if (amount <= 0) {
+          final memUnit = fuzzyItem.lastUnitPrice ?? fuzzyItem.lastAmount;
+          if (quantity > 1) {
+            unitPrice = memUnit;
+            amount = memUnit * quantity;
+          } else {
+            amount = fuzzyItem.lastAmount;
+            unitPrice = fuzzyItem.lastUnitPrice;
+          }
+        }
         merchantName ??= fuzzyItem.lastMerchantName;
         categoryId ??= fuzzyItem.lastCategoryId;
         matchedWalletId ??= fuzzyItem.lastWalletId;
@@ -201,7 +226,14 @@ class QuickInputParser {
                 matchMerch.merchantNormalized) {
           itemName = matchMerch.lastItemName ?? itemName;
         }
-        if (amount <= 0) amount = matchMerch.lastAmount;
+        if (amount <= 0) {
+          if (quantity > 1) {
+            unitPrice = matchMerch.lastAmount;
+            amount = matchMerch.lastAmount * quantity;
+          } else {
+            amount = matchMerch.lastAmount;
+          }
+        }
         categoryId ??= matchMerch.lastCategoryId;
         matchedWalletId ??= matchMerch.lastWalletId;
         matchedPocketId ??= matchMerch.lastPocketId;
@@ -241,6 +273,8 @@ class QuickInputParser {
     return QuickParsedTransaction(
       type: type,
       amount: amount,
+      quantity: quantity,
+      unitPrice: unitPrice,
       itemName: itemName,
       merchantName: merchantName,
       walletId: matchedWalletId,
@@ -250,6 +284,28 @@ class QuickInputParser {
       categoryId: categoryId,
       note: note,
     );
+  }
+
+  static ({int quantity, String remaining})? _extractQuantity(String input) {
+    // Cocokkan pola bilangan bulat: "3x", "2×", "x3", "×2" sebagai token utuh (1..999)
+    final patterns = [
+      RegExp(r'(?:^|\s)(\d{1,3})\s*[x×](?=\s|$)', caseSensitive: false),
+      RegExp(r'(?:^|\s)[x×]\s*(\d{1,3})(?=\s|$)', caseSensitive: false),
+    ];
+    for (final re in patterns) {
+      final m = re.firstMatch(input);
+      if (m != null) {
+        final q = int.tryParse(m.group(1) ?? '');
+        if (q != null && q >= 1 && q <= 999) {
+          final remaining =
+              '${input.substring(0, m.start)} ${input.substring(m.end)}'
+                  .trim()
+                  .replaceAll(RegExp(r'\s+'), ' ');
+          return (quantity: q, remaining: remaining);
+        }
+      }
+    }
+    return null;
   }
 
   static List<String> _pocketAliases(String pocketName) {

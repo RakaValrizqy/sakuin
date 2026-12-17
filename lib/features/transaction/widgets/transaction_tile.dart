@@ -53,6 +53,10 @@ class TransactionTile extends StatelessWidget {
               : (detail.category?.name ?? 'Transaksi'));
 
     final subtitleParts = <String>[];
+    if (!isTransfer && tx.quantity > 1) {
+      final unit = tx.unitPrice ?? (tx.amount ~/ tx.quantity);
+      subtitleParts.add('${tx.quantity}x @${CurrencyFormatter.format(unit)}');
+    }
     if (!isTransfer &&
         tx.merchantName != null &&
         tx.merchantName!.trim().isNotEmpty &&
@@ -70,6 +74,9 @@ class TransactionTile extends StatelessWidget {
     }
     if (tx.splitGroupId != null) {
       subtitleParts.add('Pecahan');
+    }
+    if (tx.attachmentPath != null && tx.attachmentPath!.isNotEmpty) {
+      subtitleParts.add('📎 Bukti');
     }
     if (tx.note.isNotEmpty) {
       subtitleParts.add(tx.note);

@@ -509,7 +509,7 @@ void main() {
       final backup = BackupService(db);
       final jsonStr = await backup.buildJsonBackup();
       final preview = backup.parseBackupJson(jsonStr);
-      expect(preview.schemaVersion, 7);
+      expect(preview.schemaVersion, BackupService.currentBackupVersion);
       expect(preview.trustFundCount, 2);
 
       // 1. Replace mode into fresh DB

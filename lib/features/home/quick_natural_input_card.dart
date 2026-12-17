@@ -47,6 +47,8 @@ class _QuickNaturalInputCardState extends ConsumerState<QuickNaturalInputCard> {
       final id = await actions.saveTransaction(
         type: parsed.type,
         amount: parsed.amount,
+        quantity: parsed.quantity,
+        unitPrice: parsed.unitPrice,
         walletId: parsed.walletId!,
         categoryId: categoryId,
         pocketId: parsed.pocketId,
@@ -154,7 +156,7 @@ class _QuickNaturalInputCardState extends ConsumerState<QuickNaturalInputCard> {
                   minWidth: 32,
                   minHeight: 32,
                 ),
-                hintText: 'Catat cepat: "kopi 18rb gopay harian"',
+                hintText: 'Catat cepat: "2x kopi 18rb gopay harian"',
                 hintStyle: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                 suffixIcon: raw.isNotEmpty
                     ? IconButton(
@@ -182,7 +184,9 @@ class _QuickNaturalInputCardState extends ConsumerState<QuickNaturalInputCard> {
                         ? AppColors.income(context)
                         : AppColors.expense(context),
                     label: parsed.amount > 0
-                        ? CurrencyFormatter.format(parsed.amount)
+                        ? (parsed.quantity > 1 && parsed.unitPrice != null
+                              ? '${parsed.quantity}x @${CurrencyFormatter.formatCompact(parsed.unitPrice!)} = ${CurrencyFormatter.format(parsed.amount)}'
+                              : CurrencyFormatter.format(parsed.amount))
                         : 'Nominal belum terdeteksi',
                   ),
                   if (parsed.itemName != null)

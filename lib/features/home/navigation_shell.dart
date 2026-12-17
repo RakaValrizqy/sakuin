@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/services/auto_backup_service.dart';
+import 'package:sakuin/core/services/home_widget_service.dart';
 import 'package:sakuin/core/services/notification_capture_service.dart';
 import 'package:sakuin/core/services/notification_service.dart';
 import 'package:sakuin/core/services/qris_sync_service.dart';
@@ -32,6 +33,7 @@ class _NavigationShellState extends ConsumerState<NavigationShell>
   int _tabIndex = 0;
   bool _postFrameInitialized = false;
   StreamSubscription<String>? _sharedImageSub;
+  StreamSubscription<String>? _widgetActionSub;
 
   @override
   void initState() {
@@ -46,6 +48,7 @@ class _NavigationShellState extends ConsumerState<NavigationShell>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _sharedImageSub?.cancel();
+    _widgetActionSub?.cancel();
     super.dispose();
   }
 
@@ -67,6 +70,13 @@ class _NavigationShellState extends ConsumerState<NavigationShell>
     );
   }
 
+  void _handleWidgetAction(String action) {
+    if (!mounted) return;
+    if (action == 'quick_add') {
+      showTransactionFormSheet(context);
+    }
+  }
+
   Future<void> _runPostFirstFrame() async {
     if (_postFrameInitialized) return;
     _postFrameInitialized = true;
@@ -78,6 +88,13 @@ class _NavigationShellState extends ConsumerState<NavigationShell>
     final pendingShared = await receiptSvc.consumePendingSharedImage();
     if (pendingShared != null && pendingShared.isNotEmpty) {
       _openSharedReceiptImage(pendingShared);
+    }
+
+    final widgetSvc = ref.read(homeWidgetServiceProvider);
+    _widgetActionSub = widgetSvc.actionStream.listen(_handleWidgetAction);
+    final pendingWidgetAction = await widgetSvc.consumePendingWidgetAction();
+    if (pendingWidgetAction != null && pendingWidgetAction.isNotEmpty) {
+      _handleWidgetAction(pendingWidgetAction);
     }
 
     final settings = await ref.read(settingsProvider.notifier).ensureLoaded();

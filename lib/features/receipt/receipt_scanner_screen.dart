@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/db/app_database.dart';
+import 'package:sakuin/core/services/attachment_storage_service.dart';
 import 'package:sakuin/core/services/receipt_scanner_service.dart';
 import 'package:sakuin/core/services/settings_service.dart';
 import 'package:sakuin/core/utils/amount_parser.dart';
@@ -154,6 +155,13 @@ class _ReceiptScannerScreenState extends ConsumerState<ReceiptScannerScreen> {
   Future<void> _addOrEditItem({int? index}) async {
     final existing = index != null ? _items[index] : null;
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    var qty = (existing?.quantity ?? 1) < 1 ? 1 : (existing?.quantity ?? 1);
+    final initialUnit = existing != null ? (existing.totalPrice ~/ qty) : 0;
+    final unitCtrl = TextEditingController(
+      text: initialUnit > 0
+          ? CurrencyFormatter.format(initialUnit, withSymbol: false)
+          : '',
+    );
     final priceCtrl = TextEditingController(
       text: existing != null
           ? CurrencyFormatter.format(existing.totalPrice, withSymbol: false)
@@ -162,57 +170,137 @@ class _ReceiptScannerScreenState extends ConsumerState<ReceiptScannerScreen> {
 
     final result = await showDialog<ParsedReceiptItem>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null ? 'Tambah Item Struk' : 'Edit Item'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              autofocus: true,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Nama item / menu',
-                hintText: 'Contoh: Nasi Ayam Geprek',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Tambah Item Struk' : 'Edit Item'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                autofocus: true,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Nama item / menu',
+                  hintText: 'Contoh: Nasi Ayam Geprek',
+                ),
               ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.remove_circle_outline_rounded),
+                    onPressed: qty > 1
+                        ? () => setDialogState(() {
+                            qty--;
+                            final u = AmountParser.parse(unitCtrl.text) ?? 0;
+                            if (u > 0) {
+                              priceCtrl.text = CurrencyFormatter.format(
+                                u * qty,
+                                withSymbol: false,
+                              );
+                            }
+                          })
+                        : null,
+                  ),
+                  Text(
+                    '${qty}x',
+                    style: Theme.of(ctx).textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_outline_rounded),
+                    onPressed: () => setDialogState(() {
+                      qty++;
+                      final u =
+                          AmountParser.parse(unitCtrl.text) ??
+                          ((AmountParser.parse(priceCtrl.text) ?? 0) ~/
+                              (qty - 1));
+                      if (u > 0) {
+                        unitCtrl.text = CurrencyFormatter.format(
+                          u,
+                          withSymbol: false,
+                        );
+                        priceCtrl.text = CurrencyFormatter.format(
+                          u * qty,
+                          withSymbol: false,
+                        );
+                      }
+                    }),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: TextField(
+                      controller: unitCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [ThousandsSeparatorInputFormatter()],
+                      onChanged: (_) => setDialogState(() {
+                        final u = AmountParser.parse(unitCtrl.text) ?? 0;
+                        if (u > 0) {
+                          priceCtrl.text = CurrencyFormatter.format(
+                            u * qty,
+                            withSymbol: false,
+                          );
+                        }
+                      }),
+                      decoration: const InputDecoration(
+                        labelText: 'Harga / item',
+                        prefixText: 'Rp ',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: priceCtrl,
+                keyboardType: TextInputType.number,
+                inputFormatters: [ThousandsSeparatorInputFormatter()],
+                onChanged: (_) => setDialogState(() {
+                  final t = AmountParser.parse(priceCtrl.text) ?? 0;
+                  if (qty > 1 && t > 0) {
+                    unitCtrl.text = CurrencyFormatter.format(
+                      t ~/ qty,
+                      withSymbol: false,
+                    );
+                  }
+                }),
+                decoration: const InputDecoration(
+                  labelText: 'Total harga item',
+                  prefixText: 'Rp ',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: priceCtrl,
-              keyboardType: TextInputType.number,
-              inputFormatters: [ThousandsSeparatorInputFormatter()],
-              decoration: const InputDecoration(
-                labelText: 'Total harga item',
-                prefixText: 'Rp ',
-              ),
+            FilledButton(
+              onPressed: () {
+                final name = nameCtrl.text.trim();
+                final price = AmountParser.parse(priceCtrl.text) ?? 0;
+                if (name.isEmpty || price <= 0) return;
+                Navigator.pop(
+                  ctx,
+                  ParsedReceiptItem(
+                    name: name,
+                    totalPrice: price,
+                    quantity: qty,
+                    suggestedCategory: existing?.suggestedCategory,
+                  ),
+                );
+              },
+              child: const Text('Simpan'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final name = nameCtrl.text.trim();
-              final price = AmountParser.parse(priceCtrl.text) ?? 0;
-              if (name.isEmpty || price <= 0) return;
-              Navigator.pop(
-                ctx,
-                ParsedReceiptItem(
-                  name: name,
-                  totalPrice: price,
-                  suggestedCategory: existing?.suggestedCategory,
-                ),
-              );
-            },
-            child: const Text('Simpan'),
-          ),
-        ],
       ),
     );
     nameCtrl.dispose();
+    unitCtrl.dispose();
     priceCtrl.dispose();
 
     if (result != null) {
@@ -361,12 +449,22 @@ class _ReceiptScannerScreenState extends ConsumerState<ReceiptScannerScreen> {
         ? 'Struk Belanja'
         : _merchantCtrl.text.trim();
     final actions = ref.read(transactionActionsProvider);
+    String? persistedReceiptPath;
+    if (_imagePath != null && _imagePath!.isNotEmpty) {
+      try {
+        persistedReceiptPath = await ref
+            .read(attachmentStorageServiceProvider)
+            .persistImageFromPath(_imagePath!);
+      } catch (_) {}
+    }
 
     if (saveSplitItems && _items.length > 1) {
       final components = <SplitComponentInput>[];
       final extras = _tax + _service - _discount;
       for (var i = 0; i < _items.length; i++) {
         final item = _items[i];
+        final qty = item.quantity < 1 ? 1 : item.quantity;
+        final unit = item.totalPrice ~/ qty;
         var amt = item.totalPrice;
         // Jika ada selisih pajak/service/diskon, gabungkan ke item tambahan atau distribusikan ke item terakhir
         if (i == _items.length - 1 && extras != 0 && amt + extras > 0) {
@@ -378,6 +476,8 @@ class _ReceiptScannerScreenState extends ConsumerState<ReceiptScannerScreen> {
         components.add(
           SplitComponentInput(
             itemName: item.name,
+            quantity: qty,
+            unitPrice: unit,
             amount: amt,
             categoryId: itemCatId,
             pocketId: pocketId,
@@ -389,17 +489,27 @@ class _ReceiptScannerScreenState extends ConsumerState<ReceiptScannerScreen> {
         type: 'expense',
         walletId: walletId,
         occurredAt: _occurredAt,
+        merchantName: merchant,
+        attachmentPath: persistedReceiptPath,
         components: components,
       );
     } else {
       final itemSummary = _items.map((e) => e.name).take(3).join(', ');
+      final singleItem = _items.length == 1 ? _items.first : null;
+      final singleQty = (singleItem != null && singleItem.quantity > 1)
+          ? singleItem.quantity
+          : 1;
       await actions.saveTransaction(
         type: 'expense',
         amount: _grandTotal,
+        quantity: singleQty,
+        unitPrice: singleQty > 1 ? (_grandTotal ~/ singleQty) : null,
+        attachmentPath: persistedReceiptPath,
         walletId: walletId,
         pocketId: pocketId,
         categoryId: categoryId,
-        itemName: merchant,
+        itemName: singleItem != null ? singleItem.name : merchant,
+        merchantName: merchant,
         note: itemSummary.isNotEmpty ? 'Struk: $itemSummary' : 'Scan struk',
         occurredAt: _occurredAt,
       );

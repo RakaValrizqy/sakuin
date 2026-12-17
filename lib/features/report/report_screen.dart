@@ -11,6 +11,7 @@ import 'package:sakuin/core/widgets/category_icon.dart';
 import 'package:sakuin/features/budget/budget_providers.dart';
 import 'package:sakuin/features/budget/budget_screen.dart';
 import 'package:sakuin/features/report/export_service.dart';
+import 'package:sakuin/features/report/item_price_analytics_screen.dart';
 import 'package:sakuin/features/report/report_providers.dart';
 import 'package:sakuin/features/report/widgets/donut_chart.dart';
 import 'package:sakuin/features/report/widgets/spending_heatmap_card.dart';
@@ -663,6 +664,30 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
                     ),
                     const SizedBox(height: 16),
                   ],
+
+                  // Analitik Harga & Riwayat per Item
+                  Card(
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: cs.primaryContainer,
+                        child: Icon(
+                          Icons.insights_rounded,
+                          color: cs.onPrimaryContainer,
+                        ),
+                      ),
+                      title: const Text('Analitik Harga & Riwayat Item'),
+                      subtitle: const Text(
+                        'Pantau tren harga satuan, total qty, & perbandingan merchant',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const ItemPriceAnalyticsScreen(),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
 
                   // Kalender Pengeluaran Interaktif (Spending Heatmap)
                   const SpendingHeatmapCard(),

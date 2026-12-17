@@ -79,6 +79,9 @@ class TrustActions {
     String? merchantName,
     String note = '',
     String? externalRef,
+    int quantity = 1,
+    int? unitPrice,
+    String? attachmentPath,
     required DateTime occurredAt,
     bool autoCloseIfZero = false,
   }) async {
@@ -91,6 +94,9 @@ class TrustActions {
       merchantName: merchantName,
       note: note,
       externalRef: externalRef,
+      quantity: quantity,
+      unitPrice: unitPrice,
+      attachmentPath: attachmentPath,
       occurredAt: occurredAt,
       autoCloseIfZero: autoCloseIfZero,
     );
@@ -222,8 +228,11 @@ class TrustActions {
                     e.title.trim().toLowerCase())
             ? ' (${e.merchantName!.trim()})'
             : '';
+        final qtyPart = e.quantity > 1
+            ? ' [${e.quantity}x @${CurrencyFormatter.format(e.unitPrice ?? (e.amount ~/ e.quantity))}]'
+            : '';
         buf.writeln(
-          '${i + 1}. $dateStr — ${e.title}$merchantPart$walletPart: $sign${CurrencyFormatter.format(e.amount)}',
+          '${i + 1}. $dateStr — ${e.title}$qtyPart$merchantPart$walletPart: $sign${CurrencyFormatter.format(e.amount)}',
         );
       }
     }

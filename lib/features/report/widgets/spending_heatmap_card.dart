@@ -2,14 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:sakuin/core/constants/app_colors.dart';
-import 'package:sakuin/core/db/app_database.dart';
-import 'package:sakuin/core/db/db_provider.dart';
+import 'package:sakuin/core/providers/clock_provider.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/spending_insights_calculator.dart';
+import 'package:sakuin/core/db/db_provider.dart';
+import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 import 'package:sakuin/features/transaction/widgets/transaction_tile.dart';
+import 'package:sakuin/features/wallet/wallet_providers.dart';
 
+/// Kalender Pengeluaran / Pemasukan Interaktif (Spending Heatmap)
+/// dengan filter dinamis berdasarkan: Semua, Kategori, Pos Budget Global, atau Dompet.
 class SpendingHeatmapCard extends ConsumerStatefulWidget {
   const SpendingHeatmapCard({super.key});
 
@@ -20,6 +24,11 @@ class SpendingHeatmapCard extends ConsumerStatefulWidget {
 
 class _SpendingHeatmapCardState extends ConsumerState<SpendingHeatmapCard> {
   late DateTime _month;
+  String _txType = 'expense'; // 'expense' | 'income'
+  String _dimension = 'all'; // 'all' | 'category' | 'pocket' | 'wallet'
+  int? _selectedCategoryId;
+  int? _selectedPocketId;
+  int? _selectedWalletId;
 
   @override
   void initState() {
@@ -34,12 +43,23 @@ class _SpendingHeatmapCardState extends ConsumerState<SpendingHeatmapCard> {
     });
   }
 
-  Future<void> _showDayTransactions(DateTime date, int dayKey) async {
+  int? get _activeCategoryId =>
+      _dimension == 'category' ? _selectedCategoryId : null;
+  int? get _activePocketId => _dimension == 'pocket' ? _selectedPocketId : null;
+  int? get _activeWalletId => _dimension == 'wallet' ? _selectedWalletId : null;
+
+  Future<void> _showDayTransactions(
+    DateTime date,
+    int dayKey,
+    String filterLabel,
+  ) async {
     final db = ref.read(appDatabaseProvider);
-    final txs = await db.fetchTransactionsPage(
-      limit: 100,
-      startDayKey: dayKey,
-      endDayKey: dayKey,
+    final txs = await db.fetchTransactionsForDayFiltered(
+      dayKey: dayKey,
+      type: _txType,
+      categoryId: _activeCategoryId,
+      pocketId: _activePocketId,
+      walletId: _activeWalletId,
     );
     if (!mounted) return;
     await showModalBottomSheet<void>(
@@ -57,9 +77,21 @@ class _SpendingHeatmapCardState extends ConsumerState<SpendingHeatmapCard> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    AppDateUtils.formatDayDate(date),
-                    style: Theme.of(ctx).textTheme.titleMedium,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          AppDateUtils.formatDayDate(date),
+                          style: Theme.of(ctx).textTheme.titleMedium,
+                        ),
+                        if (filterLabel.isNotEmpty)
+                          Text(
+                            filterLabel,
+                            style: Theme.of(ctx).textTheme.bodySmall,
+                          ),
+                      ],
+                    ),
                   ),
                   Text(
                     '${txs.length} transaksi',
@@ -84,7 +116,9 @@ class _SpendingHeatmapCardState extends ConsumerState<SpendingHeatmapCard> {
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              'No-Spend Day! Tidak ada transaksi di hari ini.',
+                              _txType == 'expense'
+                                  ? 'No-Spend Day! Tidak ada pengeluaran yang cocok pada hari ini.'
+                                  : 'Tidak ada pemasukan yang cocok pada hari ini.',
                               style: Theme.of(ctx).textTheme.bodyMedium,
                               textAlign: TextAlign.center,
                             ),
@@ -110,6 +144,60 @@ class _SpendingHeatmapCardState extends ConsumerState<SpendingHeatmapCard> {
   Widget build(BuildContext context) {
     final db = ref.watch(appDatabaseProvider);
     ref.watch(transactionRevisionProvider);
+    final todayKey = ref.watch(currentDayKeyProvider);
+
+    final categories =
+        (_txType == 'income'
+            ? ref.watch(incomeCategoriesProvider).valueOrNull
+            : ref.watch(expenseCategoriesProvider).valueOrNull) ??
+        const [];
+    final pockets = ref.watch(allActivePocketsProvider).valueOrNull ?? const [];
+    final wallets =
+        ref.watch(walletsWithBalancesProvider).valueOrNull ?? const [];
+
+    if (_dimension == 'category' &&
+        categories.isNotEmpty &&
+        (_selectedCategoryId == null ||
+            !categories.any((c) => c.id == _selectedCategoryId))) {
+      _selectedCategoryId = categories.first.id;
+    }
+    if (_dimension == 'pocket' &&
+        pockets.isNotEmpty &&
+        (_selectedPocketId == null ||
+            !pockets.any((p) => p.pocket.id == _selectedPocketId))) {
+      _selectedPocketId = pockets.first.pocket.id;
+    }
+    if (_dimension == 'wallet' &&
+        wallets.isNotEmpty &&
+        (_selectedWalletId == null ||
+            !wallets.any((w) => w.wallet.id == _selectedWalletId))) {
+      _selectedWalletId = wallets.first.wallet.id;
+    }
+
+    String activeFilterLabel = _txType == 'income'
+        ? 'Pemasukan'
+        : 'Pengeluaran';
+    if (_activeCategoryId != null) {
+      final cName = categories
+          .where((c) => c.id == _activeCategoryId)
+          .firstOrNull
+          ?.name;
+      if (cName != null) activeFilterLabel += ' • Kategori: $cName';
+    } else if (_activePocketId != null) {
+      final pName = pockets
+          .where((p) => p.pocket.id == _activePocketId)
+          .firstOrNull
+          ?.pocket
+          .name;
+      if (pName != null) activeFilterLabel += ' • Pos: $pName';
+    } else if (_activeWalletId != null) {
+      final wName = wallets
+          .where((w) => w.wallet.id == _activeWalletId)
+          .firstOrNull
+          ?.wallet
+          .name;
+      if (wName != null) activeFilterLabel += ' • Dompet: $wName';
+    }
 
     final startDayKey = AppDateUtils.toDayKey(_month);
     final lastDayOfMonth = DateTime(_month.year, _month.month + 1, 0);
@@ -118,27 +206,30 @@ class _SpendingHeatmapCardState extends ConsumerState<SpendingHeatmapCard> {
 
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final today = DateTime.now();
-    final todayOnly = DateTime(today.year, today.month, today.day);
+    final todayOnly = AppDateUtils.fromDayKey(todayKey);
+    final isIncomeMode = _txType == 'income';
 
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: FutureBuilder<List<DailyTrendPoint>>(
-          future: db.getDailyTrend(
+        child: FutureBuilder<Map<int, int>>(
+          future: db.getDailyHeatmapFiltered(
             startDayKey: startDayKey,
             endDayKey: endDayKey,
+            type: _txType,
+            categoryId: _activeCategoryId,
+            pocketId: _activePocketId,
+            walletId: _activeWalletId,
           ),
           builder: (context, snap) {
-            final points = snap.data ?? const <DailyTrendPoint>[];
-            final expenseByDay = {for (final p in points) p.dayKey: p.expense};
+            final amountByDay = snap.data ?? const <int, int>{};
 
             var activeDays = 0;
             var sumActive = 0;
-            for (final p in points) {
-              if (p.expense > 0) {
+            for (final v in amountByDay.values) {
+              if (v > 0) {
                 activeDays++;
-                sumActive += p.expense;
+                sumActive += v;
               }
             }
             final avgActive = activeDays > 0 ? sumActive ~/ activeDays : 0;
@@ -156,9 +247,14 @@ class _SpendingHeatmapCardState extends ConsumerState<SpendingHeatmapCard> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Kalender Pengeluaran', style: tt.titleMedium),
                           Text(
-                            'Ketuk tanggal untuk melihat transaksi hari itu',
+                            isIncomeMode
+                                ? 'Kalender Pemasukan'
+                                : 'Kalender Pengeluaran',
+                            style: tt.titleMedium,
+                          ),
+                          Text(
+                            'Ketuk tanggal untuk melihat rincian',
                             style: tt.bodySmall?.copyWith(
                               color: cs.onSurfaceVariant,
                             ),
@@ -186,6 +282,174 @@ class _SpendingHeatmapCardState extends ConsumerState<SpendingHeatmapCard> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+
+                // Baris Filter Dimensi Kalender: Semua / Kategori / Pos Budget / Dompet + Tipe
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(isIncomeMode ? 'Pemasukan' : 'Pengeluaran'),
+                        avatar: Icon(
+                          isIncomeMode
+                              ? Icons.south_west_rounded
+                              : Icons.north_east_rounded,
+                          size: 14,
+                          color: isIncomeMode
+                              ? AppColors.income(context)
+                              : AppColors.expense(context),
+                        ),
+                        selected: true,
+                        onSelected: (_) {
+                          setState(() {
+                            _txType = isIncomeMode ? 'expense' : 'income';
+                            _selectedCategoryId = null;
+                          });
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                      ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        label: const Text('Semua'),
+                        selected: _dimension == 'all',
+                        onSelected: (_) => setState(() => _dimension = 'all'),
+                      ),
+                      const SizedBox(width: 6),
+                      ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        label: const Text('Kategori'),
+                        selected: _dimension == 'category',
+                        onSelected: (_) =>
+                            setState(() => _dimension = 'category'),
+                      ),
+                      if (pockets.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        ChoiceChip(
+                          visualDensity: VisualDensity.compact,
+                          label: const Text('Pos Budget'),
+                          selected: _dimension == 'pocket',
+                          onSelected: (_) =>
+                              setState(() => _dimension = 'pocket'),
+                        ),
+                      ],
+                      if (wallets.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        ChoiceChip(
+                          visualDensity: VisualDensity.compact,
+                          label: const Text('Dompet'),
+                          selected: _dimension == 'wallet',
+                          onSelected: (_) =>
+                              setState(() => _dimension = 'wallet'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+
+                // Pemilih Sub-Filter spesifik (Kategori / Pos / Dompet)
+                if (_dimension == 'category' && categories.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 36,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: categories.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 6),
+                      itemBuilder: (_, i) {
+                        final c = categories[i];
+                        return FilterChip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(c.name),
+                          selected: _selectedCategoryId == c.id,
+                          onSelected: (_) =>
+                              setState(() => _selectedCategoryId = c.id),
+                        );
+                      },
+                    ),
+                  ),
+                ] else if (_dimension == 'pocket' && pockets.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 36,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: pockets.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 6),
+                      itemBuilder: (_, i) {
+                        final p = pockets[i];
+                        return FilterChip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(p.pocket.name),
+                          selected: _selectedPocketId == p.pocket.id,
+                          onSelected: (_) =>
+                              setState(() => _selectedPocketId = p.pocket.id),
+                        );
+                      },
+                    ),
+                  ),
+                ] else if (_dimension == 'wallet' && wallets.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 36,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: wallets.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 6),
+                      itemBuilder: (_, i) {
+                        final w = wallets[i];
+                        return FilterChip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(w.wallet.name),
+                          selected: _selectedWalletId == w.wallet.id,
+                          onSelected: (_) =>
+                              setState(() => _selectedWalletId = w.wallet.id),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+
+                // Ringkasan Total Bulan Terfilter
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '$activeFilterLabel ($activeDays hari aktif)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tt.labelSmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        CurrencyFormatter.format(sumActive),
+                        style: tt.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: isIncomeMode
+                              ? AppColors.income(context)
+                              : AppColors.expense(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -228,36 +492,51 @@ class _SpendingHeatmapCardState extends ConsumerState<SpendingHeatmapCard> {
                     final dayKey = AppDateUtils.toDayKey(date);
                     final isFuture = date.isAfter(todayOnly);
                     final isToday = date == todayOnly;
-                    final exp = expenseByDay[dayKey] ?? 0;
+                    final val = amountByDay[dayKey] ?? 0;
                     final level = isFuture
                         ? -1
                         : SpendingInsightsCalculator.heatmapLevel(
-                            exp,
+                            val,
                             avgActive,
                           );
 
-                    final bgColor = switch (level) {
-                      -1 => cs.surfaceContainerLowest,
-                      0 => AppColors.income(context).withValues(alpha: 0.14),
-                      1 => AppColors.warning(context).withValues(alpha: 0.22),
-                      2 => AppColors.warning(context).withValues(alpha: 0.5),
-                      _ => AppColors.expense(context).withValues(alpha: 0.42),
-                    };
+                    final Color bgColor;
+                    if (isIncomeMode) {
+                      bgColor = switch (level) {
+                        -1 => cs.surfaceContainerLowest,
+                        0 => cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                        1 => AppColors.income(context).withValues(alpha: 0.2),
+                        2 => AppColors.income(context).withValues(alpha: 0.4),
+                        _ => AppColors.income(context).withValues(alpha: 0.65),
+                      };
+                    } else {
+                      bgColor = switch (level) {
+                        -1 => cs.surfaceContainerLowest,
+                        0 => AppColors.income(context).withValues(alpha: 0.14),
+                        1 => AppColors.warning(context).withValues(alpha: 0.22),
+                        2 => AppColors.warning(context).withValues(alpha: 0.5),
+                        _ => AppColors.expense(context).withValues(alpha: 0.42),
+                      };
+                    }
 
                     return InkWell(
                       borderRadius: BorderRadius.circular(10),
                       onTap: isFuture
                           ? null
-                          : () => _showDayTransactions(date, dayKey),
+                          : () => _showDayTransactions(
+                              date,
+                              dayKey,
+                              activeFilterLabel,
+                            ),
                       child: Container(
                         decoration: BoxDecoration(
                           color: bgColor,
                           borderRadius: BorderRadius.circular(10),
                           border: isToday
-                              ? Border.all(color: cs.primary, width: 1.6)
+                              ? Border.all(color: cs.primary, width: 1.8)
                               : null,
                         ),
-                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        padding: const EdgeInsets.all(2),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
@@ -272,13 +551,17 @@ class _SpendingHeatmapCardState extends ConsumerState<SpendingHeatmapCard> {
                                     : cs.onSurface,
                               ),
                             ),
-                            if (!isFuture && exp > 0)
-                              Text(
-                                CurrencyFormatter.formatCompact(exp)
-                                    .replaceFirst('Rp ', ''),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: tt.labelSmall?.copyWith(fontSize: 9),
+                            if (!isFuture && val > 0)
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  CurrencyFormatter.formatCompact(val)
+                                      .replaceFirst('Rp ', ''),
+                                  style: tt.labelSmall?.copyWith(
+                                    fontSize: 9,
+                                    color: cs.onSurface.withValues(alpha: 0.85),
+                                  ),
+                                ),
                               ),
                           ],
                         ),
@@ -288,26 +571,52 @@ class _SpendingHeatmapCardState extends ConsumerState<SpendingHeatmapCard> {
                 ),
                 const SizedBox(height: 12),
                 Wrap(
-                  spacing: 12,
-                  runSpacing: 6,
-                  children: [
-                    _LegendDot(
-                      color: AppColors.income(context).withValues(alpha: 0.25),
-                      label: 'No-Spend',
-                    ),
-                    _LegendDot(
-                      color: AppColors.warning(context).withValues(alpha: 0.28),
-                      label: 'Ringan',
-                    ),
-                    _LegendDot(
-                      color: AppColors.warning(context).withValues(alpha: 0.6),
-                      label: 'Sedang',
-                    ),
-                    _LegendDot(
-                      color: AppColors.expense(context).withValues(alpha: 0.48),
-                      label: 'Tinggi',
-                    ),
-                  ],
+                  spacing: 10,
+                  runSpacing: 4,
+                  children: isIncomeMode
+                      ? [
+                          _LegendDot(
+                            color: cs.surfaceContainerHighest,
+                            label: 'Kosong',
+                          ),
+                          _LegendDot(
+                            color: AppColors.income(context)
+                                .withValues(alpha: 0.25),
+                            label: 'Kecil',
+                          ),
+                          _LegendDot(
+                            color: AppColors.income(context)
+                                .withValues(alpha: 0.45),
+                            label: 'Sedang',
+                          ),
+                          _LegendDot(
+                            color: AppColors.income(context)
+                                .withValues(alpha: 0.7),
+                            label: 'Besar',
+                          ),
+                        ]
+                      : [
+                          _LegendDot(
+                            color: AppColors.income(context)
+                                .withValues(alpha: 0.24),
+                            label: 'No-Spend',
+                          ),
+                          _LegendDot(
+                            color: AppColors.warning(context)
+                                .withValues(alpha: 0.28),
+                            label: 'Ringan',
+                          ),
+                          _LegendDot(
+                            color: AppColors.warning(context)
+                                .withValues(alpha: 0.55),
+                            label: 'Sedang',
+                          ),
+                          _LegendDot(
+                            color: AppColors.expense(context)
+                                .withValues(alpha: 0.48),
+                            label: 'Tinggi',
+                          ),
+                        ],
                 ),
               ],
             );
@@ -330,15 +639,19 @@ class _LegendDot extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 12,
-          height: 12,
+          width: 10,
+          height: 10,
           decoration: BoxDecoration(
             color: color,
             borderRadius: BorderRadius.circular(3),
           ),
         ),
-        const SizedBox(width: 5),
-        Text(label, style: Theme.of(context).textTheme.labelSmall),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
       ],
     );
   }

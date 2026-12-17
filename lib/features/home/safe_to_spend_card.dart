@@ -4,6 +4,7 @@ import 'package:sakuin/core/constants/app_colors.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/db/db_provider.dart';
 import 'package:sakuin/core/providers/clock_provider.dart';
+import 'package:sakuin/core/services/home_widget_service.dart';
 import 'package:sakuin/core/services/settings_service.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
@@ -298,6 +299,17 @@ class SafeToSpendCard extends ConsumerWidget {
       spentToday: spentToday,
       sourceLabel: sourceLabel,
     );
+
+    // Sinkronkan ringkasan terbaru ke Widget Layar Utama Android secara non-blocking
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref
+          .read(homeWidgetServiceProvider)
+          .syncSafeToSpendSnapshot(
+            result: result,
+            personalBalance: totalBalance,
+            hideBalances: hideBalances,
+          );
+    });
 
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;

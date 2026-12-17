@@ -7,8 +7,10 @@ import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
+import 'package:sakuin/core/widgets/attachment_picker_card.dart';
 import 'package:sakuin/core/widgets/empty_state.dart';
 import 'package:sakuin/features/category/category_providers.dart';
+import 'package:sakuin/features/report/item_price_analytics_screen.dart';
 import 'package:sakuin/features/transaction/split_transaction_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_form_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
@@ -101,6 +103,20 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
               title: const Text('Duplikat ke hari ini'),
               onTap: () => Navigator.pop(ctx, 'duplicate'),
             ),
+            if (tx.attachmentPath != null && tx.attachmentPath!.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.image_outlined),
+                title: const Text('Lihat foto lampiran / struk'),
+                onTap: () => Navigator.pop(ctx, 'attachment'),
+              ),
+            if (tx.type != 'transfer' &&
+                tx.itemName != null &&
+                tx.itemName!.trim().isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.insights_rounded),
+                title: const Text('Lihat riwayat harga item'),
+                onTap: () => Navigator.pop(ctx, 'price_history'),
+              ),
             if (tx.type != 'transfer')
               ListTile(
                 leading: const Icon(Icons.push_pin_outlined),
@@ -126,6 +142,26 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
     switch (action) {
       case 'edit':
         await showTransactionFormSheet(context, existing: detail);
+      case 'attachment':
+        if (tx.attachmentPath != null) {
+          await showAttachmentViewerDialog(
+            context,
+            path: tx.attachmentPath!,
+            caption: tx.itemName ?? detail.category?.name ?? 'Bukti Transaksi',
+          );
+        }
+      case 'price_history':
+        if (tx.itemName != null && tx.itemName!.trim().isNotEmpty) {
+          await Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => ItemPriceDetailScreen(
+                normalizedName: AppDatabase.normalizeItemName(tx.itemName!),
+                displayName: tx.itemName!.trim(),
+                type: tx.type == 'income' ? 'income' : 'expense',
+              ),
+            ),
+          );
+        }
       case 'split':
         await showSplitExistingTransactionSheet(context, detail: detail);
       case 'duplicate':
@@ -311,6 +347,9 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(paginatedTransactionsProvider);
     final filter = ref.watch(transactionFilterProvider);
+    final filteredSummary = ref
+        .watch(filteredTransactionsSummaryProvider)
+        .valueOrNull;
     final wallets =
         ref.watch(walletsWithBalancesProvider).valueOrNull ?? const [];
     final selectedWallet = filter.walletId == null
@@ -473,6 +512,79 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
                     label: const Text('Cek Saldo Berjalan'),
                   ),
                 ],
+              ),
+            ),
+          if (filteredSummary != null &&
+              filteredSummary.count > 0 &&
+              (filter.hasActiveFilters || filter.searchQuery.trim().isNotEmpty))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 4),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: cs.primaryContainer.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Hasil: ${filteredSummary.count} transaksi • ${filteredSummary.totalQuantity} item',
+                          style: tt.labelMedium?.copyWith(
+                            color: cs.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (filter.searchQuery.trim().isNotEmpty)
+                          Text(
+                            '"${filter.searchQuery.trim()}"',
+                            style: tt.labelSmall?.copyWith(
+                              color: cs.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      children: [
+                        if (filteredSummary.expenseTotal > 0)
+                          Text(
+                            'Keluar: -${CurrencyFormatter.format(filteredSummary.expenseTotal)}',
+                            style: tt.labelLarge?.copyWith(
+                              color: AppColors.expense(context),
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        if (filteredSummary.incomeTotal > 0)
+                          Text(
+                            'Masuk: +${CurrencyFormatter.format(filteredSummary.incomeTotal)}',
+                            style: tt.labelLarge?.copyWith(
+                              color: AppColors.income(context),
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        if (filteredSummary.transferTotal > 0)
+                          Text(
+                            'Transfer: ${CurrencyFormatter.format(filteredSummary.transferTotal)}',
+                            style: tt.labelLarge?.copyWith(
+                              color: AppColors.transfer(context),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           if (filter.hasActiveFilters)

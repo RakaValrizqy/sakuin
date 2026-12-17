@@ -9,6 +9,7 @@ import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
+import 'package:sakuin/core/widgets/attachment_picker_card.dart';
 import 'package:sakuin/core/widgets/category_icon.dart';
 import 'package:sakuin/core/widgets/nominal_shortcut_bar.dart';
 import 'package:sakuin/features/category/category_providers.dart';
@@ -995,6 +996,8 @@ class _TrustEntryTile extends StatelessWidget {
     final dt = DateTime.fromMillisecondsSinceEpoch(e.occurredAt).toLocal();
     final subParts = <String>[
       typeLabel,
+      if (e.quantity > 1)
+        '${e.quantity}x @${CurrencyFormatter.format(e.unitPrice ?? (e.amount ~/ e.quantity))}',
       if (detail.walletName != null) detail.walletName!,
       if (e.merchantName != null &&
           e.merchantName!.trim().isNotEmpty &&
@@ -1002,17 +1005,36 @@ class _TrustEntryTile extends StatelessWidget {
         e.merchantName!.trim(),
       AppDateUtils.formatDayDate(dt),
     ];
+    final hasAttachment =
+        e.attachmentPath != null && e.attachmentPath!.trim().isNotEmpty;
 
     return ListTile(
+      onTap: hasAttachment
+          ? () => showAttachmentViewerDialog(
+              context,
+              path: e.attachmentPath!,
+              caption: e.title,
+            )
+          : null,
       leading: CircleAvatar(
         backgroundColor: accent.withValues(alpha: 0.14),
         child: Icon(icon, color: accent, size: 20),
       ),
-      title: Text(
-        e.title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(
+              e.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+          if (hasAttachment) ...[
+            const SizedBox(width: 4),
+            Icon(Icons.attach_file_rounded, size: 15, color: cs.primary),
+          ],
+        ],
       ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

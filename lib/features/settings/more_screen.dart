@@ -8,8 +8,10 @@ import 'package:sakuin/features/debt/debt_list_screen.dart';
 import 'package:sakuin/features/qris/qris_inbox_screen.dart';
 import 'package:sakuin/features/receipt/receipt_scanner_screen.dart';
 import 'package:sakuin/features/recurring/recurring_screen.dart';
+import 'package:sakuin/features/report/item_price_analytics_screen.dart';
 import 'package:sakuin/features/settings/backup_screen.dart';
 import 'package:sakuin/features/settings/settings_screen.dart';
+import 'package:sakuin/features/template/template_list_screen.dart';
 import 'package:sakuin/features/transaction/transaction_list_screen.dart';
 import 'package:sakuin/features/trust/trust_list_screen.dart';
 import 'package:sakuin/features/trust/trust_providers.dart';
@@ -126,6 +128,26 @@ class MoreScreen extends ConsumerWidget {
                   subtitle: const Text('Gaji, langganan, cicilan otomatis'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => push(const RecurringScreen()),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.layers_rounded),
+                  title: const Text('Paket Transaksi Multi-Item'),
+                  subtitle: const Text(
+                    'Simpan & catat kombinasi belanja rutin dalam 1 ketukan',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => push(const TemplateListScreen()),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.insights_rounded),
+                  title: const Text('Analitik Harga & Riwayat Item'),
+                  subtitle: const Text(
+                    'Tren harga per satuan, total qty, & perbandingan merchant',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => push(const ItemPriceAnalyticsScreen()),
                 ),
               ],
             ),

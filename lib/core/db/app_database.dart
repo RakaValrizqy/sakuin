@@ -45,6 +45,9 @@ class WalletPockets extends Table {
   TextColumn get icon => text()();
   IntColumn get color => integer()();
   IntColumn get targetAmount => integer().nullable()();
+
+  /// Target tanggal pencapaian tabungan (local yyyymmdd, opsional) untuk Kalkulator Target.
+  IntColumn get targetDate => integer().nullable()();
   IntColumn get sortOrder => integer().withDefault(const Constant(0))();
   BoolColumn get isArchived => boolean().withDefault(const Constant(false))();
 }
@@ -99,6 +102,13 @@ class Transactions extends Table {
   TextColumn get merchantName => text().nullable()();
   TextColumn get splitGroupId => text().nullable()();
   TextColumn get externalRef => text().nullable()();
+
+  /// Jumlah kuantitas item (bilangan bulat >= 1) & harga per satuan (opsional).
+  IntColumn get quantity => integer().withDefault(const Constant(1))();
+  IntColumn get unitPrice => integer().nullable()();
+
+  /// Path lokal foto lampiran struk / bukti transfer (opsional).
+  TextColumn get attachmentPath => text().nullable()();
   IntColumn get occurredAt => integer()(); // UTC epoch millis
   IntColumn get dayKey => integer()(); // Local yyyymmdd
   IntColumn get createdAt => integer()();
@@ -136,6 +146,7 @@ class ItemMemory extends Table {
   TextColumn get displayName => text()();
   TextColumn get type => text()(); // income | expense
   IntColumn get lastAmount => integer()();
+  IntColumn get lastUnitPrice => integer().nullable()();
   TextColumn get lastMerchantName => text().nullable()();
   IntColumn get lastCategoryId =>
       integer().nullable().references(Categories, #id)();
@@ -262,9 +273,47 @@ class TrustEntries extends Table {
   TextColumn get merchantName => text().nullable()();
   TextColumn get note => text().withDefault(const Constant(''))();
   TextColumn get externalRef => text().nullable()();
+  IntColumn get quantity => integer().withDefault(const Constant(1))();
+  IntColumn get unitPrice => integer().nullable()();
+  TextColumn get attachmentPath => text().nullable()();
   IntColumn get occurredAt => integer()();
   IntColumn get dayKey => integer()();
   IntColumn get createdAt => integer()();
+}
+
+/// Template / Paket transaksi multi-item yang sering berulang (mis. Sarapan rutin).
+class TransactionTemplates extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text()();
+  TextColumn get type =>
+      text().withDefault(const Constant('expense'))(); // expense | income
+  TextColumn get merchantName => text().nullable()();
+  IntColumn get defaultWalletId =>
+      integer().nullable().references(Wallets, #id)();
+  TextColumn get note => text().withDefault(const Constant(''))();
+  IntColumn get useCount => integer().withDefault(const Constant(0))();
+  IntColumn get lastUsedAt => integer().nullable()();
+  IntColumn get createdAt => integer()();
+}
+
+@TableIndex(name: 'idx_template_items_tpl_id', columns: {#templateId})
+class TransactionTemplateItems extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get templateId => integer().references(
+    TransactionTemplates,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+  TextColumn get itemName => text()();
+  IntColumn get quantity => integer().withDefault(const Constant(1))();
+  IntColumn get unitPrice => integer()();
+  IntColumn get amount => integer()();
+  IntColumn get categoryId =>
+      integer().nullable().references(Categories, #id)();
+  IntColumn get pocketId =>
+      integer().nullable().references(WalletPockets, #id)();
+  TextColumn get note => text().withDefault(const Constant(''))();
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
 }
 
 // ---------------------------------------------------------------------------
@@ -548,6 +597,8 @@ class SplitComponentInput {
   const SplitComponentInput({
     required this.itemName,
     required this.amount,
+    this.quantity = 1,
+    this.unitPrice,
     this.categoryId,
     this.pocketId,
     this.note = '',
@@ -555,9 +606,158 @@ class SplitComponentInput {
 
   final String itemName;
   final int amount;
+  final int quantity;
+  final int? unitPrice;
   final int? categoryId;
   final int? pocketId;
   final String note;
+}
+
+class TemplateItemInput {
+  const TemplateItemInput({
+    required this.itemName,
+    this.quantity = 1,
+    required this.unitPrice,
+    int? amount,
+    this.categoryId,
+    this.pocketId,
+    this.note = '',
+  }) : amount = amount ?? (unitPrice * (quantity < 1 ? 1 : quantity));
+
+  final String itemName;
+  final int quantity;
+  final int unitPrice;
+  final int amount;
+  final int? categoryId;
+  final int? pocketId;
+  final String note;
+}
+
+class TransactionTemplateWithItems {
+  const TransactionTemplateWithItems({
+    required this.template,
+    required this.items,
+  });
+
+  final TransactionTemplate template;
+  final List<TransactionTemplateItem> items;
+
+  int get totalAmount => items.fold(0, (s, i) => s + i.amount);
+  int get totalQuantity => items.fold(0, (s, i) => s + i.quantity);
+}
+
+class FilteredTransactionsSummary {
+  const FilteredTransactionsSummary({
+    required this.count,
+    required this.totalQuantity,
+    required this.incomeTotal,
+    required this.expenseTotal,
+    required this.transferTotal,
+    required this.feeTotal,
+  });
+
+  static const empty = FilteredTransactionsSummary(
+    count: 0,
+    totalQuantity: 0,
+    incomeTotal: 0,
+    expenseTotal: 0,
+    transferTotal: 0,
+    feeTotal: 0,
+  );
+
+  final int count;
+  final int totalQuantity;
+  final int incomeTotal;
+  final int expenseTotal;
+  final int transferTotal;
+  final int feeTotal;
+
+  int get net => incomeTotal - expenseTotal - feeTotal;
+}
+
+class ItemPriceSummary {
+  const ItemPriceSummary({
+    required this.normalizedName,
+    required this.displayName,
+    required this.txCount,
+    required this.totalQty,
+    required this.totalSpent,
+    required this.latestUnitPrice,
+    this.previousUnitPrice,
+    required this.minUnitPrice,
+    required this.maxUnitPrice,
+    required this.avgUnitPrice,
+    required this.lastOccurredAt,
+    this.lastMerchantName,
+  });
+
+  final String normalizedName;
+  final String displayName;
+  final int txCount;
+  final int totalQty;
+  final int totalSpent;
+  final int latestUnitPrice;
+  final int? previousUnitPrice;
+  final int minUnitPrice;
+  final int maxUnitPrice;
+  final int avgUnitPrice;
+  final int lastOccurredAt;
+  final String? lastMerchantName;
+
+  int? get priceDelta =>
+      previousUnitPrice == null ? null : latestUnitPrice - previousUnitPrice!;
+
+  double? get priceDeltaPercent {
+    final prev = previousUnitPrice;
+    if (prev == null || prev <= 0) return null;
+    return ((latestUnitPrice - prev) / prev) * 100;
+  }
+}
+
+class ItemPricePoint {
+  const ItemPricePoint({
+    required this.transactionId,
+    required this.occurredAt,
+    required this.dayKey,
+    required this.quantity,
+    required this.unitPrice,
+    required this.amount,
+    this.merchantName,
+    required this.walletName,
+    this.categoryName,
+    this.pocketName,
+  });
+
+  final int transactionId;
+  final int occurredAt;
+  final int dayKey;
+  final int quantity;
+  final int unitPrice;
+  final int amount;
+  final String? merchantName;
+  final String walletName;
+  final String? categoryName;
+  final String? pocketName;
+}
+
+class MerchantPriceComparison {
+  const MerchantPriceComparison({
+    required this.merchantName,
+    required this.txCount,
+    required this.totalQty,
+    required this.avgUnitPrice,
+    required this.minUnitPrice,
+    required this.maxUnitPrice,
+    required this.latestUnitPrice,
+  });
+
+  final String merchantName;
+  final int txCount;
+  final int totalQty;
+  final int avgUnitPrice;
+  final int minUnitPrice;
+  final int maxUnitPrice;
+  final int latestUnitPrice;
 }
 
 @DriftDatabase(
@@ -577,6 +777,8 @@ class SplitComponentInput {
     ImportedQrisDrafts,
     TrustFunds,
     TrustEntries,
+    TransactionTemplates,
+    TransactionTemplateItems,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -586,7 +788,7 @@ class AppDatabase extends _$AppDatabase {
   /// dan tambahkan langkah migrasi non-destruktif di [migration.onUpgrade]
   /// agar update APK tanpa uninstall tetap mempertahankan seluruh data pengguna.
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -725,6 +927,22 @@ class AppDatabase extends _$AppDatabase {
         );
         await customStatement(
           'CREATE INDEX IF NOT EXISTS idx_trust_entries_occurred_at ON trust_entries (occurred_at)',
+        );
+      }
+      if (from < 8) {
+        // Migrasi v7 -> v8: Qty & Harga per Item, Lampiran Foto, Target Tanggal Tabungan, & Paket Transaksi
+        await m.addColumn(transactions, transactions.quantity);
+        await m.addColumn(transactions, transactions.unitPrice);
+        await m.addColumn(transactions, transactions.attachmentPath);
+        await m.addColumn(itemMemory, itemMemory.lastUnitPrice);
+        await m.addColumn(trustEntries, trustEntries.quantity);
+        await m.addColumn(trustEntries, trustEntries.unitPrice);
+        await m.addColumn(trustEntries, trustEntries.attachmentPath);
+        await m.addColumn(walletPockets, walletPockets.targetDate);
+        await m.createTable(transactionTemplates);
+        await m.createTable(transactionTemplateItems);
+        await customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_template_items_tpl_id ON transaction_template_items (template_id)',
         );
       }
     },
@@ -880,6 +1098,7 @@ SELECT
   p.icon,
   p.color,
   p.target_amount,
+  p.target_date,
   p.sort_order,
   p.is_archived,
   COALESCE((SELECT SUM(pa.amount) FROM pocket_allocations pa WHERE pa.to_pocket_id = p.id), 0)
@@ -902,6 +1121,7 @@ FROM wallet_pockets p
       icon: r.read<String>('icon'),
       color: r.read<int>('color'),
       targetAmount: r.readNullable<int>('target_amount'),
+      targetDate: r.readNullable<int>('target_date'),
       sortOrder: r.read<int>('sort_order'),
       isArchived: r.read<bool>('is_archived'),
     );
@@ -1178,6 +1398,11 @@ FROM wallet_pockets p
         await (update(merchantMemory)
               ..where((m) => m.lastPocketId.equals(pocketId)))
             .write(const MerchantMemoryCompanion(lastPocketId: Value(null)));
+        await (update(
+          transactionTemplateItems,
+        )..where((ti) => ti.pocketId.equals(pocketId))).write(
+          const TransactionTemplateItemsCompanion(pocketId: Value(null)),
+        );
         await (delete(walletPockets)..where((p) => p.id.equals(pocketId))).go();
         return true;
       }
@@ -1211,6 +1436,11 @@ FROM wallet_pockets p
             .write(const PocketAllocationsCompanion(walletId: Value(null)));
         await (update(walletPockets)..where((p) => p.walletId.equals(walletId)))
             .write(const WalletPocketsCompanion(walletId: Value(null)));
+        await (update(
+          transactionTemplates,
+        )..where((t) => t.defaultWalletId.equals(walletId))).write(
+          const TransactionTemplatesCompanion(defaultWalletId: Value(null)),
+        );
         await (delete(wallets)..where((w) => w.id.equals(walletId))).go();
         return true;
       }
@@ -1315,6 +1545,10 @@ FROM wallet_pockets p
     String? merchantName,
     String? splitGroupId,
     String? externalRef,
+    int quantity = 1,
+    int? unitPrice,
+    String? attachmentPath,
+    bool clearAttachment = false,
     required DateTime occurredAt,
     int? existingId,
     bool updateItemMemory = true,
@@ -1322,6 +1556,9 @@ FROM wallet_pockets p
     final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
     final occurredMillis = occurredAt.toUtc().millisecondsSinceEpoch;
     final dayKey = AppDateUtils.toDayKey(occurredAt);
+    final safeQty = quantity < 1 ? 1 : quantity;
+    final effectiveUnitPrice =
+        unitPrice ?? (safeQty > 1 ? (amount ~/ safeQty) : null);
     final trimmedItem = itemName?.trim();
     final cleanItem = (trimmedItem == null || trimmedItem.isEmpty)
         ? null
@@ -1330,6 +1567,11 @@ FROM wallet_pockets p
     final cleanMerchant = (trimmedMerchant == null || trimmedMerchant.isEmpty)
         ? null
         : trimmedMerchant;
+    final trimmedAttachment = attachmentPath?.trim();
+    final cleanAttachment =
+        (trimmedAttachment == null || trimmedAttachment.isEmpty)
+        ? null
+        : trimmedAttachment;
 
     return transaction(() async {
       late int txId;
@@ -1358,6 +1600,13 @@ FROM wallet_pockets p
             externalRef: externalRef != null
                 ? Value(externalRef)
                 : const Value.absent(),
+            quantity: Value(safeQty),
+            unitPrice: Value(effectiveUnitPrice),
+            attachmentPath: clearAttachment
+                ? const Value(null)
+                : (cleanAttachment != null
+                      ? Value(cleanAttachment)
+                      : const Value.absent()),
             occurredAt: Value(occurredMillis),
             dayKey: Value(dayKey),
             updatedAt: Value(nowMillis),
@@ -1400,6 +1649,9 @@ FROM wallet_pockets p
             merchantName: Value(cleanMerchant),
             splitGroupId: Value(splitGroupId),
             externalRef: Value(externalRef),
+            quantity: Value(safeQty),
+            unitPrice: Value(effectiveUnitPrice),
+            attachmentPath: Value(cleanAttachment),
             occurredAt: occurredMillis,
             dayKey: dayKey,
             createdAt: nowMillis,
@@ -1414,6 +1666,7 @@ FROM wallet_pockets p
             displayName: cleanItem,
             type: type,
             amount: amount,
+            unitPrice: effectiveUnitPrice ?? (amount ~/ safeQty),
             merchantName: cleanMerchant,
             categoryId: categoryId,
             walletId: walletId,
@@ -1447,6 +1700,7 @@ FROM wallet_pockets p
     required DateTime occurredAt,
     required List<SplitComponentInput> components,
     String? merchantName,
+    String? attachmentPath,
     int? replaceSingleTransactionId,
     String? existingSplitGroupId,
     String? externalRef,
@@ -1464,6 +1718,11 @@ FROM wallet_pockets p
     String? cleanMerchant = (trimmedMerchant == null || trimmedMerchant.isEmpty)
         ? null
         : trimmedMerchant;
+    final trimmedAttachment = attachmentPath?.trim();
+    String? preservedAttachment =
+        (trimmedAttachment == null || trimmedAttachment.isEmpty)
+        ? null
+        : trimmedAttachment;
 
     return transaction(() async {
       String? preservedRef = externalRef;
@@ -1474,6 +1733,7 @@ FROM wallet_pockets p
                 .getSingleOrNull();
         preservedRef ??= orig?.externalRef;
         cleanMerchant ??= orig?.merchantName;
+        preservedAttachment ??= orig?.attachmentPath;
         await (delete(
           transactions,
         )..where((t) => t.id.equals(replaceSingleTransactionId))).go();
@@ -1497,6 +1757,15 @@ FROM wallet_pockets p
             }
           }
         }
+        if (preservedAttachment == null) {
+          for (final s in siblings) {
+            if (s.attachmentPath != null &&
+                s.attachmentPath!.trim().isNotEmpty) {
+              preservedAttachment = s.attachmentPath;
+              break;
+            }
+          }
+        }
         await (delete(
           transactions,
         )..where((t) => t.splitGroupId.equals(existingSplitGroupId))).go();
@@ -1507,6 +1776,9 @@ FROM wallet_pockets p
         final comp = components[i];
         totalAmount += comp.amount;
         final cleanName = comp.itemName.trim();
+        final safeQty = comp.quantity < 1 ? 1 : comp.quantity;
+        final effectiveUnit =
+            comp.unitPrice ?? (safeQty > 1 ? (comp.amount ~/ safeQty) : null);
         await into(transactions).insert(
           TransactionsCompanion.insert(
             type: type,
@@ -1519,6 +1791,9 @@ FROM wallet_pockets p
             merchantName: Value(cleanMerchant),
             splitGroupId: Value(components.length > 1 ? groupId : null),
             externalRef: Value(preservedRef),
+            quantity: Value(safeQty),
+            unitPrice: Value(effectiveUnit),
+            attachmentPath: Value(preservedAttachment),
             occurredAt: occurredMillis,
             dayKey: dayKey,
             createdAt: nowMillis + i,
@@ -1530,6 +1805,7 @@ FROM wallet_pockets p
             displayName: cleanName,
             type: type,
             amount: comp.amount,
+            unitPrice: effectiveUnit ?? (comp.amount ~/ safeQty),
             merchantName: cleanMerchant,
             categoryId: comp.categoryId,
             walletId: walletId,
@@ -1642,6 +1918,9 @@ FROM wallet_pockets p
         merchantName: Value(tx.merchantName),
         splitGroupId: Value(tx.splitGroupId),
         externalRef: Value(tx.externalRef),
+        quantity: Value(tx.quantity),
+        unitPrice: Value(tx.unitPrice),
+        attachmentPath: Value(tx.attachmentPath),
         occurredAt: Value(tx.occurredAt),
         dayKey: Value(tx.dayKey),
         createdAt: Value(tx.createdAt),
@@ -1765,6 +2044,7 @@ FROM wallet_pockets p
         t.split_group_id AS t_split_group_id, t.external_ref AS t_external_ref,
         t.occurred_at AS t_occurred_at,
         t.day_key AS t_day_key, t.created_at AS t_created_at, t.updated_at AS t_updated_at,
+        t.quantity AS t_quantity, t.unit_price AS t_unit_price, t.attachment_path AS t_attachment_path,
         w.id AS w_id, w.name AS w_name, w.type AS w_type, w.icon AS w_icon,
         w.color AS w_color, w.initial_balance AS w_initial_balance,
         w.include_in_total AS w_include_in_total, w.is_archived AS w_is_archived,
@@ -1802,6 +2082,7 @@ FROM wallet_pockets p
         t.split_group_id AS t_split_group_id, t.external_ref AS t_external_ref,
         t.occurred_at AS t_occurred_at,
         t.day_key AS t_day_key, t.created_at AS t_created_at, t.updated_at AS t_updated_at,
+        t.quantity AS t_quantity, t.unit_price AS t_unit_price, t.attachment_path AS t_attachment_path,
         w.id AS w_id, w.name AS w_name, w.type AS w_type, w.icon AS w_icon,
         w.color AS w_color, w.initial_balance AS w_initial_balance,
         w.include_in_total AS w_include_in_total, w.is_archived AS w_is_archived,
@@ -1864,6 +2145,7 @@ FROM wallet_pockets p
         t.split_group_id AS t_split_group_id, t.external_ref AS t_external_ref,
         t.occurred_at AS t_occurred_at,
         t.day_key AS t_day_key, t.created_at AS t_created_at, t.updated_at AS t_updated_at,
+        t.quantity AS t_quantity, t.unit_price AS t_unit_price, t.attachment_path AS t_attachment_path,
         w.id AS w_id, w.name AS w_name, w.type AS w_type, w.icon AS w_icon,
         w.color AS w_color, w.initial_balance AS w_initial_balance,
         w.include_in_total AS w_include_in_total, w.is_archived AS w_is_archived,
@@ -1893,6 +2175,19 @@ FROM wallet_pockets p
   Future<void> updatePocketTargetAmount(int pocketId, int? targetAmount) async {
     await (update(walletPockets)..where((p) => p.id.equals(pocketId))).write(
       WalletPocketsCompanion(targetAmount: Value(targetAmount)),
+    );
+  }
+
+  Future<void> updatePocketTarget(
+    int pocketId, {
+    int? targetAmount,
+    int? targetDate,
+  }) async {
+    await (update(walletPockets)..where((p) => p.id.equals(pocketId))).write(
+      WalletPocketsCompanion(
+        targetAmount: Value(targetAmount),
+        targetDate: Value(targetAmount == null ? null : targetDate),
+      ),
     );
   }
 
@@ -1964,6 +2259,7 @@ FROM wallet_pockets p
         t.split_group_id AS t_split_group_id, t.external_ref AS t_external_ref,
         t.occurred_at AS t_occurred_at,
         t.day_key AS t_day_key, t.created_at AS t_created_at, t.updated_at AS t_updated_at,
+        t.quantity AS t_quantity, t.unit_price AS t_unit_price, t.attachment_path AS t_attachment_path,
         w.id AS w_id, w.name AS w_name, w.type AS w_type, w.icon AS w_icon,
         w.color AS w_color, w.initial_balance AS w_initial_balance,
         w.include_in_total AS w_include_in_total, w.is_archived AS w_is_archived,
@@ -2294,6 +2590,7 @@ FROM wallet_pockets p
         t.split_group_id AS t_split_group_id, t.external_ref AS t_external_ref,
         t.occurred_at AS t_occurred_at,
         t.day_key AS t_day_key, t.created_at AS t_created_at, t.updated_at AS t_updated_at,
+        t.quantity AS t_quantity, t.unit_price AS t_unit_price, t.attachment_path AS t_attachment_path,
         w.id AS w_id, w.name AS w_name, w.type AS w_type, w.icon AS w_icon,
         w.color AS w_color, w.initial_balance AS w_initial_balance,
         w.include_in_total AS w_include_in_total, w.is_archived AS w_is_archived,
@@ -2562,6 +2859,9 @@ FROM wallet_pockets p
       merchantName: r.readNullable<String>('t_merchant_name'),
       splitGroupId: r.readNullable<String>('t_split_group_id'),
       externalRef: r.readNullable<String>('t_external_ref'),
+      quantity: r.read<int>('t_quantity'),
+      unitPrice: r.readNullable<int>('t_unit_price'),
+      attachmentPath: r.readNullable<String>('t_attachment_path'),
       occurredAt: r.read<int>('t_occurred_at'),
       dayKey: r.read<int>('t_day_key'),
       createdAt: r.read<int>('t_created_at'),
@@ -2622,6 +2922,7 @@ FROM wallet_pockets p
     required String displayName,
     required String type,
     required int amount,
+    int? unitPrice,
     String? merchantName,
     int? categoryId,
     int? walletId,
@@ -2635,6 +2936,7 @@ FROM wallet_pockets p
     final effectiveMerchant = (cleanMerchant == null || cleanMerchant.isEmpty)
         ? null
         : cleanMerchant;
+    final effectiveUnitPrice = unitPrice ?? amount;
     final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
 
     final existing = await (select(
@@ -2647,6 +2949,7 @@ FROM wallet_pockets p
           displayName: Value(displayName.trim()),
           type: Value(type),
           lastAmount: Value(amount),
+          lastUnitPrice: Value(effectiveUnitPrice),
           lastMerchantName: effectiveMerchant != null
               ? Value(effectiveMerchant)
               : const Value.absent(),
@@ -2666,6 +2969,7 @@ FROM wallet_pockets p
           displayName: displayName.trim(),
           type: type,
           lastAmount: amount,
+          lastUnitPrice: Value(effectiveUnitPrice),
           lastMerchantName: Value(effectiveMerchant),
           lastCategoryId: Value(categoryId),
           lastWalletId: Value(walletId),
@@ -3543,6 +3847,9 @@ FROM trust_funds tf
       merchantName: r.readNullable<String>('merchant_name'),
       note: r.read<String>('note'),
       externalRef: r.readNullable<String>('external_ref'),
+      quantity: r.read<int>('quantity'),
+      unitPrice: r.readNullable<int>('unit_price'),
+      attachmentPath: r.readNullable<String>('attachment_path'),
       occurredAt: r.read<int>('occurred_at'),
       dayKey: r.read<int>('day_key'),
       createdAt: r.read<int>('created_at'),
@@ -3657,6 +3964,9 @@ FROM trust_funds tf
     String? merchantName,
     String note = '',
     String? externalRef,
+    int quantity = 1,
+    int? unitPrice,
+    String? attachmentPath,
     required DateTime occurredAt,
     bool autoCloseIfZero = false,
   }) async {
@@ -3670,6 +3980,14 @@ FROM trust_funds tf
     }
     final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
     final cleanMerchant = merchantName?.trim();
+    final safeQty = quantity < 1 ? 1 : quantity;
+    final effectiveUnit =
+        unitPrice ?? (safeQty > 1 ? (amount ~/ safeQty) : null);
+    final trimmedAttachment = attachmentPath?.trim();
+    final cleanAttachment =
+        (trimmedAttachment == null || trimmedAttachment.isEmpty)
+        ? null
+        : trimmedAttachment;
     return transaction(() async {
       final entryId = await into(trustEntries).insert(
         TrustEntriesCompanion.insert(
@@ -3691,6 +4009,9 @@ FROM trust_funds tf
           ),
           note: Value(note.trim()),
           externalRef: Value(externalRef),
+          quantity: Value(safeQty),
+          unitPrice: Value(effectiveUnit),
+          attachmentPath: Value(cleanAttachment),
           occurredAt: occurredAt.toUtc().millisecondsSinceEpoch,
           dayKey: AppDateUtils.toDayKey(occurredAt),
           createdAt: nowMillis,
@@ -3960,6 +4281,555 @@ FROM trust_funds tf
       }
       await (delete(trustFunds)..where((f) => f.id.equals(fundId))).go();
     });
+  }
+
+  // -------------------------------------------------------------------------
+  // Ringkasan Total Hasil Pencarian & Filter Transaksi (SQL Aggregate)
+  // -------------------------------------------------------------------------
+
+  Future<FilteredTransactionsSummary> getFilteredTransactionsSummary({
+    int? startDayKey,
+    int? endDayKey,
+    String? type,
+    int? categoryId,
+    int? walletId,
+    String? searchQuery,
+  }) async {
+    final conditions = <String>[];
+    final vars = <Variable>[];
+
+    if (startDayKey != null) {
+      conditions.add('t.day_key >= ?');
+      vars.add(Variable.withInt(startDayKey));
+    }
+    if (endDayKey != null) {
+      conditions.add('t.day_key <= ?');
+      vars.add(Variable.withInt(endDayKey));
+    }
+    if (type != null && type.isNotEmpty) {
+      conditions.add('t.type = ?');
+      vars.add(Variable.withString(type));
+    }
+    if (categoryId != null) {
+      conditions.add('t.category_id = ?');
+      vars.add(Variable.withInt(categoryId));
+    }
+    if (walletId != null) {
+      conditions.add('(t.wallet_id = ? OR t.to_wallet_id = ?)');
+      vars.add(Variable.withInt(walletId));
+      vars.add(Variable.withInt(walletId));
+    }
+    if (searchQuery != null && searchQuery.trim().isNotEmpty) {
+      final like = '%${searchQuery.trim().toLowerCase()}%';
+      conditions.add(
+        '(LOWER(COALESCE(t.item_name, \'\')) LIKE ? OR LOWER(COALESCE(t.merchant_name, \'\')) LIKE ? OR LOWER(t.note) LIKE ? OR LOWER(COALESCE(c.name, \'\')) LIKE ? OR LOWER(w.name) LIKE ?)',
+      );
+      vars.add(Variable.withString(like));
+      vars.add(Variable.withString(like));
+      vars.add(Variable.withString(like));
+      vars.add(Variable.withString(like));
+      vars.add(Variable.withString(like));
+    }
+
+    final whereSql = conditions.isEmpty
+        ? ''
+        : 'WHERE ${conditions.join(' AND ')}';
+
+    final row = await customSelect('''
+      SELECT
+        COUNT(*) AS cnt,
+        COALESCE(SUM(CASE WHEN t.quantity > 0 THEN t.quantity ELSE 1 END), 0) AS total_qty,
+        COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS income_total,
+        COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS expense_total,
+        COALESCE(SUM(CASE WHEN t.type = 'transfer' THEN t.amount ELSE 0 END), 0) AS transfer_total,
+        COALESCE(SUM(CASE WHEN t.type = 'transfer' THEN t.fee ELSE 0 END), 0) AS fee_total
+      FROM transactions t
+      INNER JOIN wallets w ON w.id = t.wallet_id
+      LEFT JOIN categories c ON c.id = t.category_id
+      $whereSql
+      ''', variables: vars).getSingle();
+
+    return FilteredTransactionsSummary(
+      count: row.read<int>('cnt'),
+      totalQuantity: row.read<int>('total_qty'),
+      incomeTotal: row.read<int>('income_total'),
+      expenseTotal: row.read<int>('expense_total'),
+      transferTotal: row.read<int>('transfer_total'),
+      feeTotal: row.read<int>('fee_total'),
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Analitik Harga & Riwayat per Item
+  // -------------------------------------------------------------------------
+
+  Future<List<ItemPriceSummary>> getItemPriceAnalytics({
+    String type = 'expense',
+    String? searchQuery,
+  }) async {
+    final rows = await customSelect(
+      '''
+      SELECT t.item_name, t.merchant_name, t.amount, t.quantity, t.unit_price, t.occurred_at
+      FROM transactions t
+      WHERE t.type = ? AND t.item_name IS NOT NULL AND TRIM(t.item_name) != ''
+      ORDER BY t.occurred_at DESC, t.id DESC
+      ''',
+      variables: [Variable.withString(type)],
+    ).get();
+
+    final query = searchQuery?.trim().toLowerCase() ?? '';
+    final grouped = <String, List<QueryRow>>{};
+    for (final r in rows) {
+      final rawName = r.read<String>('item_name');
+      final norm = normalizeItemName(rawName);
+      if (norm.isEmpty) continue;
+      if (query.isNotEmpty) {
+        final merchant = (r.readNullable<String>('merchant_name') ?? '')
+            .toLowerCase();
+        if (!norm.contains(query) && !merchant.contains(query)) continue;
+      }
+      grouped.putIfAbsent(norm, () => []).add(r);
+    }
+
+    final summaries = <ItemPriceSummary>[];
+    for (final entry in grouped.entries) {
+      final list = entry.value; // sudah urut terbaru -> terlama
+      final first = list.first;
+      final displayName = first.read<String>('item_name').trim();
+      final lastOccurredAt = first.read<int>('occurred_at');
+      final lastMerchant = first.readNullable<String>('merchant_name');
+
+      var totalQty = 0;
+      var totalSpent = 0;
+      var minUnit = 1 << 60;
+      var maxUnit = 0;
+      var unitSum = 0;
+      int? latestUnit;
+      int? previousUnit;
+
+      for (var i = 0; i < list.length; i++) {
+        final r = list[i];
+        final amt = r.read<int>('amount');
+        final rawQty = r.read<int>('quantity');
+        final qty = rawQty > 0 ? rawQty : 1;
+        final unit = r.readNullable<int>('unit_price') ?? (amt ~/ qty);
+
+        totalQty += qty;
+        totalSpent += amt;
+        unitSum += unit;
+        if (unit < minUnit) minUnit = unit;
+        if (unit > maxUnit) maxUnit = unit;
+        if (i == 0) {
+          latestUnit = unit;
+        } else if (i == 1) {
+          previousUnit = unit;
+        }
+      }
+
+      summaries.add(
+        ItemPriceSummary(
+          normalizedName: entry.key,
+          displayName: displayName,
+          txCount: list.length,
+          totalQty: totalQty,
+          totalSpent: totalSpent,
+          latestUnitPrice: latestUnit ?? 0,
+          previousUnitPrice: previousUnit,
+          minUnitPrice: minUnit == (1 << 60) ? 0 : minUnit,
+          maxUnitPrice: maxUnit,
+          avgUnitPrice: list.isEmpty ? 0 : (unitSum ~/ list.length),
+          lastOccurredAt: lastOccurredAt,
+          lastMerchantName: lastMerchant,
+        ),
+      );
+    }
+
+    summaries.sort((a, b) {
+      final byTotal = b.totalSpent.compareTo(a.totalSpent);
+      if (byTotal != 0) return byTotal;
+      return b.lastOccurredAt.compareTo(a.lastOccurredAt);
+    });
+    return summaries;
+  }
+
+  Future<
+    ({List<ItemPricePoint> history, List<MerchantPriceComparison> merchants})
+  >
+  getItemPriceHistory(String normalizedName, {String type = 'expense'}) async {
+    final normTarget = normalizeItemName(normalizedName);
+    final rows = await customSelect(
+      '''
+      SELECT
+        t.id, t.item_name, t.merchant_name, t.amount, t.quantity, t.unit_price,
+        t.occurred_at, t.day_key,
+        w.name AS wallet_name,
+        c.name AS category_name,
+        pk.name AS pocket_name
+      FROM transactions t
+      INNER JOIN wallets w ON w.id = t.wallet_id
+      LEFT JOIN categories c ON c.id = t.category_id
+      LEFT JOIN wallet_pockets pk ON pk.id = t.pocket_id
+      WHERE t.type = ? AND t.item_name IS NOT NULL
+      ORDER BY t.occurred_at DESC, t.id DESC
+      ''',
+      variables: [Variable.withString(type)],
+    ).get();
+
+    final history = <ItemPricePoint>[];
+    final byMerchant = <String, List<ItemPricePoint>>{};
+
+    for (final r in rows) {
+      final rawName = r.read<String>('item_name');
+      if (normalizeItemName(rawName) != normTarget) continue;
+      final amt = r.read<int>('amount');
+      final rawQty = r.read<int>('quantity');
+      final qty = rawQty > 0 ? rawQty : 1;
+      final unit = r.readNullable<int>('unit_price') ?? (amt ~/ qty);
+      final merchant = r.readNullable<String>('merchant_name')?.trim();
+      final pt = ItemPricePoint(
+        transactionId: r.read<int>('id'),
+        occurredAt: r.read<int>('occurred_at'),
+        dayKey: r.read<int>('day_key'),
+        quantity: qty,
+        unitPrice: unit,
+        amount: amt,
+        merchantName: (merchant == null || merchant.isEmpty) ? null : merchant,
+        walletName: r.read<String>('wallet_name'),
+        categoryName: r.readNullable<String>('category_name'),
+        pocketName: r.readNullable<String>('pocket_name'),
+      );
+      history.add(pt);
+      final mKey = pt.merchantName ?? 'Tanpa Merchant';
+      byMerchant.putIfAbsent(mKey, () => []).add(pt);
+    }
+
+    final merchants = <MerchantPriceComparison>[];
+    for (final e in byMerchant.entries) {
+      final pts = e.value;
+      var minP = 1 << 60;
+      var maxP = 0;
+      var sumP = 0;
+      var sumQ = 0;
+      for (final p in pts) {
+        sumP += p.unitPrice;
+        sumQ += p.quantity;
+        if (p.unitPrice < minP) minP = p.unitPrice;
+        if (p.unitPrice > maxP) maxP = p.unitPrice;
+      }
+      merchants.add(
+        MerchantPriceComparison(
+          merchantName: e.key,
+          txCount: pts.length,
+          totalQty: sumQ,
+          avgUnitPrice: pts.isEmpty ? 0 : (sumP ~/ pts.length),
+          minUnitPrice: minP == (1 << 60) ? 0 : minP,
+          maxUnitPrice: maxP,
+          latestUnitPrice: pts.first.unitPrice,
+        ),
+      );
+    }
+    merchants.sort((a, b) => a.avgUnitPrice.compareTo(b.avgUnitPrice));
+
+    return (history: history, merchants: merchants);
+  }
+
+  // -------------------------------------------------------------------------
+  // Kalender Pengeluaran / Pemasukan Berfilter (Kategori / Pos Budget / Dompet)
+  // -------------------------------------------------------------------------
+
+  Future<Map<int, int>> getDailyHeatmapFiltered({
+    required int startDayKey,
+    required int endDayKey,
+    String type = 'expense',
+    int? categoryId,
+    int? pocketId,
+    int? walletId,
+  }) async {
+    final conditions = <String>['t.day_key >= ?', 't.day_key <= ?'];
+    final vars = <Variable>[
+      Variable.withInt(startDayKey),
+      Variable.withInt(endDayKey),
+    ];
+
+    if (categoryId != null) {
+      conditions.add('t.category_id = ?');
+      vars.add(Variable.withInt(categoryId));
+    }
+    if (pocketId != null) {
+      conditions.add('t.pocket_id = ?');
+      vars.add(Variable.withInt(pocketId));
+    }
+    if (walletId != null) {
+      conditions.add('t.wallet_id = ?');
+      vars.add(Variable.withInt(walletId));
+    }
+
+    final sumExpr = type == 'income'
+        ? "COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0)"
+        : (categoryId != null
+              ? "COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0)"
+              : "COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount WHEN t.type = 'transfer' AND t.fee > 0 THEN t.fee ELSE 0 END), 0)");
+
+    final rows = await customSelect('''
+      SELECT t.day_key, $sumExpr AS total
+      FROM transactions t
+      WHERE ${conditions.join(' AND ')}
+      GROUP BY t.day_key
+      HAVING total > 0
+      ORDER BY t.day_key ASC
+      ''', variables: vars).get();
+
+    return {for (final r in rows) r.read<int>('day_key'): r.read<int>('total')};
+  }
+
+  Future<List<TransactionDetail>> fetchTransactionsForDayFiltered({
+    required int dayKey,
+    String? type,
+    int? categoryId,
+    int? pocketId,
+    int? walletId,
+  }) async {
+    final conditions = <String>['t.day_key = ?'];
+    final vars = <Variable>[Variable.withInt(dayKey)];
+
+    if (type == 'income') {
+      conditions.add("t.type = 'income'");
+    } else if (type == 'expense') {
+      if (categoryId != null) {
+        conditions.add("t.type = 'expense'");
+      } else {
+        conditions.add(
+          "(t.type = 'expense' OR (t.type = 'transfer' AND t.fee > 0))",
+        );
+      }
+    }
+    if (categoryId != null) {
+      conditions.add('t.category_id = ?');
+      vars.add(Variable.withInt(categoryId));
+    }
+    if (pocketId != null) {
+      conditions.add('t.pocket_id = ?');
+      vars.add(Variable.withInt(pocketId));
+    }
+    if (walletId != null) {
+      conditions.add('t.wallet_id = ?');
+      vars.add(Variable.withInt(walletId));
+    }
+
+    final rows = await customSelect('''
+      SELECT
+        t.id AS t_id, t.type AS t_type, t.amount AS t_amount, t.category_id AS t_category_id,
+        t.wallet_id AS t_wallet_id, t.to_wallet_id AS t_to_wallet_id,
+        t.pocket_id AS t_pocket_id, t.to_pocket_id AS t_to_pocket_id, t.fee AS t_fee,
+        t.note AS t_note, t.item_name AS t_item_name, t.merchant_name AS t_merchant_name,
+        t.split_group_id AS t_split_group_id, t.external_ref AS t_external_ref,
+        t.occurred_at AS t_occurred_at,
+        t.day_key AS t_day_key, t.created_at AS t_created_at, t.updated_at AS t_updated_at,
+        t.quantity AS t_quantity, t.unit_price AS t_unit_price, t.attachment_path AS t_attachment_path,
+        w.id AS w_id, w.name AS w_name, w.type AS w_type, w.icon AS w_icon,
+        w.color AS w_color, w.initial_balance AS w_initial_balance,
+        w.include_in_total AS w_include_in_total, w.is_archived AS w_is_archived,
+        w.sort_order AS w_sort_order,
+        tw.id AS tw_id, tw.name AS tw_name, tw.type AS tw_type, tw.icon AS tw_icon,
+        tw.color AS tw_color, tw.initial_balance AS tw_initial_balance,
+        tw.include_in_total AS tw_include_in_total, tw.is_archived AS tw_is_archived,
+        tw.sort_order AS tw_sort_order,
+        c.id AS c_id, c.name AS c_name, c.type AS c_type, c.icon AS c_icon,
+        c.color AS c_color, c.sort_order AS c_sort_order, c.is_archived AS c_is_archived,
+        pk.name AS pk_name,
+        tpk.name AS tpk_name
+      FROM transactions t
+      INNER JOIN wallets w ON w.id = t.wallet_id
+      LEFT JOIN wallets tw ON tw.id = t.to_wallet_id
+      LEFT JOIN categories c ON c.id = t.category_id
+      LEFT JOIN wallet_pockets pk ON pk.id = t.pocket_id
+      LEFT JOIN wallet_pockets tpk ON tpk.id = t.to_pocket_id
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY t.occurred_at DESC, t.id DESC
+      ''', variables: vars).get();
+
+    return rows.map(_mapTransactionDetailRow).toList();
+  }
+
+  // -------------------------------------------------------------------------
+  // Template / Paket Transaksi Multi-Item
+  // -------------------------------------------------------------------------
+
+  Stream<List<TransactionTemplateWithItems>> watchTransactionTemplates() {
+    return customSelect(
+      'SELECT id FROM transaction_templates ORDER BY use_count DESC, COALESCE(last_used_at, created_at) DESC',
+      readsFrom: {transactionTemplates, transactionTemplateItems},
+    ).watch().asyncMap((_) => getTransactionTemplatesWithItems());
+  }
+
+  Future<List<TransactionTemplateWithItems>>
+  getTransactionTemplatesWithItems() async {
+    final tpls =
+        await (select(transactionTemplates)..orderBy([
+              (t) => OrderingTerm.desc(t.useCount),
+              (t) => OrderingTerm.desc(t.createdAt),
+            ]))
+            .get();
+    if (tpls.isEmpty) return const [];
+    final allItems =
+        await (select(transactionTemplateItems)..orderBy([
+              (i) => OrderingTerm.asc(i.sortOrder),
+              (i) => OrderingTerm.asc(i.id),
+            ]))
+            .get();
+    final itemsByTpl = <int, List<TransactionTemplateItem>>{};
+    for (final it in allItems) {
+      itemsByTpl.putIfAbsent(it.templateId, () => []).add(it);
+    }
+    return [
+      for (final tpl in tpls)
+        TransactionTemplateWithItems(
+          template: tpl,
+          items: itemsByTpl[tpl.id] ?? const [],
+        ),
+    ];
+  }
+
+  Future<int> saveTransactionTemplate({
+    int? id,
+    required String name,
+    String type = 'expense',
+    String? merchantName,
+    int? defaultWalletId,
+    String note = '',
+    required List<TemplateItemInput> items,
+  }) async {
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) {
+      throw ArgumentError('Nama paket transaksi wajib diisi');
+    }
+    if (items.isEmpty) {
+      throw ArgumentError('Minimal harus ada 1 item dalam paket');
+    }
+    final cleanMerchant = merchantName?.trim();
+    final effectiveMerchant = (cleanMerchant == null || cleanMerchant.isEmpty)
+        ? null
+        : cleanMerchant;
+    final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
+
+    return transaction(() async {
+      late int tplId;
+      if (id != null) {
+        await (update(
+          transactionTemplates,
+        )..where((t) => t.id.equals(id))).write(
+          TransactionTemplatesCompanion(
+            name: Value(cleanName),
+            type: Value(type),
+            merchantName: Value(effectiveMerchant),
+            defaultWalletId: Value(defaultWalletId),
+            note: Value(note.trim()),
+          ),
+        );
+        await (delete(
+          transactionTemplateItems,
+        )..where((i) => i.templateId.equals(id))).go();
+        tplId = id;
+      } else {
+        tplId = await into(transactionTemplates).insert(
+          TransactionTemplatesCompanion.insert(
+            name: cleanName,
+            type: Value(type),
+            merchantName: Value(effectiveMerchant),
+            defaultWalletId: Value(defaultWalletId),
+            note: Value(note.trim()),
+            createdAt: nowMillis,
+          ),
+        );
+      }
+
+      for (var i = 0; i < items.length; i++) {
+        final it = items[i];
+        final qty = it.quantity < 1 ? 1 : it.quantity;
+        await into(transactionTemplateItems).insert(
+          TransactionTemplateItemsCompanion.insert(
+            templateId: tplId,
+            itemName: it.itemName.trim(),
+            quantity: Value(qty),
+            unitPrice: it.unitPrice,
+            amount: it.amount > 0 ? it.amount : it.unitPrice * qty,
+            categoryId: Value(it.categoryId),
+            pocketId: Value(it.pocketId),
+            note: Value(it.note.trim()),
+            sortOrder: Value(i),
+          ),
+        );
+      }
+
+      return tplId;
+    });
+  }
+
+  /// Terapkan Paket Transaksi Multi-Item ke riwayat transaksi secara atomik.
+  Future<String> applyTransactionTemplate({
+    required int templateId,
+    required int walletId,
+    DateTime? occurredAt,
+    String? attachmentPath,
+  }) async {
+    final tpl = await (select(
+      transactionTemplates,
+    )..where((t) => t.id.equals(templateId))).getSingleOrNull();
+    if (tpl == null) {
+      throw StateError('Paket transaksi tidak ditemukan');
+    }
+    final items =
+        await (select(transactionTemplateItems)
+              ..where((i) => i.templateId.equals(templateId))
+              ..orderBy([
+                (i) => OrderingTerm.asc(i.sortOrder),
+                (i) => OrderingTerm.asc(i.id),
+              ]))
+            .get();
+    if (items.isEmpty) {
+      throw StateError('Paket transaksi tidak memiliki item');
+    }
+
+    final dt = occurredAt ?? DateTime.now();
+    final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
+
+    return transaction(() async {
+      final groupId = await saveSplitTransactions(
+        type: tpl.type,
+        walletId: walletId,
+        occurredAt: dt,
+        merchantName: tpl.merchantName,
+        attachmentPath: attachmentPath,
+        components: [
+          for (final it in items)
+            SplitComponentInput(
+              itemName: it.itemName,
+              quantity: it.quantity,
+              unitPrice: it.unitPrice,
+              amount: it.amount,
+              categoryId: it.categoryId,
+              pocketId: it.pocketId,
+              note: it.note.isNotEmpty ? it.note : tpl.note,
+            ),
+        ],
+      );
+
+      await (update(
+        transactionTemplates,
+      )..where((t) => t.id.equals(templateId))).write(
+        TransactionTemplatesCompanion(
+          useCount: Value(tpl.useCount + 1),
+          lastUsedAt: Value(nowMillis),
+        ),
+      );
+      return groupId;
+    });
+  }
+
+  Future<void> deleteTransactionTemplate(int templateId) async {
+    await (delete(
+      transactionTemplates,
+    )..where((t) => t.id.equals(templateId))).go();
   }
 }
 

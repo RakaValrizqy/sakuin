@@ -271,6 +271,7 @@ void main() {
           merchantName: null,
           splitGroupId: null,
           externalRef: null,
+          quantity: 1,
           occurredAt: 0,
           dayKey: 20261127,
           createdAt: 0,

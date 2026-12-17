@@ -38,8 +38,19 @@ class BackupPreview {
 class BackupService {
   BackupService(this._db);
 
-  static const int currentBackupVersion = 7;
+  static const int currentBackupVersion = 8;
   final AppDatabase _db;
+
+  static Map<String, dynamic> _withDefaults(
+    Map<String, dynamic> row,
+    Map<String, dynamic> defaults,
+  ) {
+    final copy = Map<String, dynamic>.from(row);
+    for (final e in defaults.entries) {
+      copy[e.key] ??= e.value;
+    }
+    return copy;
+  }
 
   Future<String> buildJsonBackup() async {
     final wallets = await _db.select(_db.wallets).get();
@@ -56,6 +67,8 @@ class BackupService {
     final budgets = await _db.select(_db.budgets).get();
     final trustFunds = await _db.select(_db.trustFunds).get();
     final trustEntries = await _db.select(_db.trustEntries).get();
+    final templates = await _db.select(_db.transactionTemplates).get();
+    final templateItems = await _db.select(_db.transactionTemplateItems).get();
 
     final payload = {
       'app': 'sakuin',
@@ -77,6 +90,10 @@ class BackupService {
         'budgets': budgets.map((e) => e.toJson()).toList(),
         'trust_funds': trustFunds.map((e) => e.toJson()).toList(),
         'trust_entries': trustEntries.map((e) => e.toJson()).toList(),
+        'transaction_templates': templates.map((e) => e.toJson()).toList(),
+        'transaction_template_items': templateItems
+            .map((e) => e.toJson())
+            .toList(),
       },
     };
 
@@ -206,9 +223,13 @@ class BackupService {
     final budgetRows = tableRows('budgets');
     final trustFundRows = tableRows('trust_funds');
     final trustEntryRows = tableRows('trust_entries');
+    final templateRows = tableRows('transaction_templates');
+    final templateItemRows = tableRows('transaction_template_items');
 
     await _db.transaction(() async {
       if (replaceExisting) {
+        await _db.delete(_db.transactionTemplateItems).go();
+        await _db.delete(_db.transactionTemplates).go();
         await _db.delete(_db.trustEntries).go();
         await _db.delete(_db.trustFunds).go();
         await _db.delete(_db.debtPayments).go();
@@ -252,7 +273,7 @@ class BackupService {
               .insert(c, mode: InsertMode.insertOrReplace);
         }
         for (final row in txRows) {
-          final t = Transaction.fromJson(row);
+          final t = Transaction.fromJson(_withDefaults(row, {'quantity': 1}));
           await _db
               .into(_db.transactions)
               .insert(t, mode: InsertMode.insertOrReplace);
@@ -304,10 +325,24 @@ class BackupService {
               .insert(tf, mode: InsertMode.insertOrReplace);
         }
         for (final row in trustEntryRows) {
-          final te = TrustEntry.fromJson(row);
+          final te = TrustEntry.fromJson(_withDefaults(row, {'quantity': 1}));
           await _db
               .into(_db.trustEntries)
               .insert(te, mode: InsertMode.insertOrReplace);
+        }
+        for (final row in templateRows) {
+          final tpl = TransactionTemplate.fromJson(row);
+          await _db
+              .into(_db.transactionTemplates)
+              .insert(tpl, mode: InsertMode.insertOrReplace);
+        }
+        for (final row in templateItemRows) {
+          final ti = TransactionTemplateItem.fromJson(
+            _withDefaults(row, {'quantity': 1}),
+          );
+          await _db
+              .into(_db.transactionTemplateItems)
+              .insert(ti, mode: InsertMode.insertOrReplace);
         }
       } else {
         // Mode Gabung (Merge): petakan ID lama -> ID baru agar tidak bentrok
@@ -365,6 +400,7 @@ class BackupService {
                     icon: pk.icon,
                     color: pk.color,
                     targetAmount: Value(pk.targetAmount),
+                    targetDate: Value(pk.targetDate),
                     sortOrder: Value(pk.sortOrder),
                     isArchived: Value(pk.isArchived),
                   ),
@@ -378,6 +414,7 @@ class BackupService {
                 icon: pk.icon,
                 color: pk.color,
                 targetAmount: pk.targetAmount,
+                targetDate: pk.targetDate,
                 sortOrder: pk.sortOrder,
                 isArchived: pk.isArchived,
               ),
@@ -441,7 +478,7 @@ class BackupService {
 
         final insertedClaimTxByOldEntryId = <int, int>{};
         for (final row in txRows) {
-          final t = Transaction.fromJson(row);
+          final t = Transaction.fromJson(_withDefaults(row, {'quantity': 1}));
           final mappedWallet = walletIdMap[t.walletId];
           if (mappedWallet == null) continue;
           final newTxId = await _db
@@ -469,6 +506,9 @@ class BackupService {
                   merchantName: Value(t.merchantName),
                   splitGroupId: Value(t.splitGroupId),
                   externalRef: Value(t.externalRef),
+                  quantity: Value(t.quantity),
+                  unitPrice: Value(t.unitPrice),
+                  attachmentPath: Value(t.attachmentPath),
                   occurredAt: t.occurredAt,
                   dayKey: t.dayKey,
                   createdAt: t.createdAt,
@@ -492,6 +532,7 @@ class BackupService {
             displayName: m.displayName,
             type: m.type,
             amount: m.lastAmount,
+            unitPrice: m.lastUnitPrice,
             merchantName: m.lastMerchantName,
             categoryId: m.lastCategoryId == null
                 ? null
@@ -607,7 +648,7 @@ class BackupService {
         }
 
         for (final row in trustEntryRows) {
-          final te = TrustEntry.fromJson(row);
+          final te = TrustEntry.fromJson(_withDefaults(row, {'quantity': 1}));
           final mappedFund = trustFundIdMap[te.trustFundId];
           if (mappedFund == null) continue;
           String? mappedRef = te.externalRef;
@@ -631,6 +672,9 @@ class BackupService {
                   merchantName: Value(te.merchantName),
                   note: Value(te.note),
                   externalRef: Value(mappedRef),
+                  quantity: Value(te.quantity),
+                  unitPrice: Value(te.unitPrice),
+                  attachmentPath: Value(te.attachmentPath),
                   occurredAt: te.occurredAt,
                   dayKey: te.dayKey,
                   createdAt: te.createdAt,
@@ -646,6 +690,56 @@ class BackupService {
               ),
             );
           }
+        }
+
+        final templateIdMap = <int, int>{};
+        for (final row in templateRows) {
+          final tpl = TransactionTemplate.fromJson(row);
+          final newTplId = await _db
+              .into(_db.transactionTemplates)
+              .insert(
+                TransactionTemplatesCompanion.insert(
+                  name: tpl.name,
+                  type: Value(tpl.type),
+                  merchantName: Value(tpl.merchantName),
+                  defaultWalletId: Value(
+                    tpl.defaultWalletId == null
+                        ? null
+                        : walletIdMap[tpl.defaultWalletId],
+                  ),
+                  note: Value(tpl.note),
+                  useCount: Value(tpl.useCount),
+                  lastUsedAt: Value(tpl.lastUsedAt),
+                  createdAt: tpl.createdAt,
+                ),
+              );
+          templateIdMap[tpl.id] = newTplId;
+        }
+        for (final row in templateItemRows) {
+          final ti = TransactionTemplateItem.fromJson(
+            _withDefaults(row, {'quantity': 1}),
+          );
+          final mappedTpl = templateIdMap[ti.templateId];
+          if (mappedTpl == null) continue;
+          await _db
+              .into(_db.transactionTemplateItems)
+              .insert(
+                TransactionTemplateItemsCompanion.insert(
+                  templateId: mappedTpl,
+                  itemName: ti.itemName,
+                  quantity: Value(ti.quantity),
+                  unitPrice: ti.unitPrice,
+                  amount: ti.amount,
+                  categoryId: Value(
+                    ti.categoryId == null ? null : categoryIdMap[ti.categoryId],
+                  ),
+                  pocketId: Value(
+                    ti.pocketId == null ? null : pocketIdMap[ti.pocketId],
+                  ),
+                  note: Value(ti.note),
+                  sortOrder: Value(ti.sortOrder),
+                ),
+              );
         }
       }
       // Pastikan seluruh pos dari backup lama (v2-v5) maupun v6 terkonsolidasi rapi sebagai Pos Global
