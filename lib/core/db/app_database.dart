@@ -3435,6 +3435,16 @@ FROM wallet_pockets p
   // Debts & People (SQL aggregates)
   // -------------------------------------------------------------------------
 
+  Future<List<DebtWithSummary>> getDebtsWithSummary({
+    String? direction,
+    String? status,
+    int? personId,
+  }) => watchDebtsWithSummary(
+    direction: direction,
+    status: status,
+    personId: personId,
+  ).first;
+
   Stream<List<DebtWithSummary>> watchDebtsWithSummary({
     String? direction,
     String? status,
@@ -5273,6 +5283,8 @@ FROM trust_funds tf
     required int walletId,
     DateTime? occurredAt,
     String? attachmentPath,
+    String? externalRef,
+    String? merchantNameOverride,
   }) async {
     final tpl = await (select(
       transactionTemplates,
@@ -5294,14 +5306,19 @@ FROM trust_funds tf
 
     final dt = occurredAt ?? DateTime.now();
     final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final effectiveMerchant =
+        (merchantNameOverride != null && merchantNameOverride.trim().isNotEmpty)
+        ? merchantNameOverride.trim()
+        : tpl.merchantName;
 
     return transaction(() async {
       final groupId = await saveSplitTransactions(
         type: tpl.type,
         walletId: walletId,
         occurredAt: dt,
-        merchantName: tpl.merchantName,
+        merchantName: effectiveMerchant,
         attachmentPath: attachmentPath,
+        externalRef: externalRef,
         components: [
           for (final it in items)
             SplitComponentInput(
@@ -5325,6 +5342,197 @@ FROM trust_funds tf
         ),
       );
       return groupId;
+    });
+  }
+
+  /// Tandai paket transaksi telah digunakan (saat dimuat ke Pecah Item, Split Bill, Hutang, dll).
+  Future<void> markTemplateUsed(int templateId) async {
+    final tpl = await (select(
+      transactionTemplates,
+    )..where((t) => t.id.equals(templateId))).getSingleOrNull();
+    if (tpl == null) return;
+    await (update(
+      transactionTemplates,
+    )..where((t) => t.id.equals(templateId))).write(
+      TransactionTemplatesCompanion(
+        useCount: Value(tpl.useCount + 1),
+        lastUsedAt: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
+      ),
+    );
+  }
+
+  /// Terapkan seluruh item Paket Transaksi sebagai catatan pemakaian (`spend`) pada Dana Titipan
+  /// secara atomik (tetap memotong saldo fisik dompet & dana titipan tanpa menyentuh laporan pribadi).
+  Future<List<int>> applyTemplateToTrustFund({
+    required int templateId,
+    required int trustFundId,
+    required int walletId,
+    DateTime? occurredAt,
+    String? attachmentPath,
+    String? externalRef,
+    String note = '',
+  }) async {
+    final tpl = await (select(
+      transactionTemplates,
+    )..where((t) => t.id.equals(templateId))).getSingleOrNull();
+    if (tpl == null) {
+      throw StateError('Paket transaksi tidak ditemukan');
+    }
+    final items =
+        await (select(transactionTemplateItems)
+              ..where((i) => i.templateId.equals(templateId))
+              ..orderBy([
+                (i) => OrderingTerm.asc(i.sortOrder),
+                (i) => OrderingTerm.asc(i.id),
+              ]))
+            .get();
+    if (items.isEmpty) {
+      throw StateError('Paket transaksi tidak memiliki item');
+    }
+
+    final dt = occurredAt ?? DateTime.now();
+    final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final cleanExtraNote = note.trim();
+
+    return transaction(() async {
+      final entryIds = <int>[];
+      for (final it in items) {
+        final itemNote = it.note.isNotEmpty
+            ? it.note
+            : (cleanExtraNote.isNotEmpty ? cleanExtraNote : tpl.note);
+        final entryId = await addTrustEntry(
+          trustFundId: trustFundId,
+          entryType: 'spend',
+          amount: it.amount,
+          walletId: walletId,
+          title: it.itemName,
+          merchantName: tpl.merchantName,
+          note: itemNote,
+          externalRef: externalRef,
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+          attachmentPath: attachmentPath,
+          occurredAt: dt,
+        );
+        entryIds.add(entryId);
+      }
+
+      await (update(
+        transactionTemplates,
+      )..where((t) => t.id.equals(templateId))).write(
+        TransactionTemplatesCompanion(
+          useCount: Value(tpl.useCount + 1),
+          lastUsedAt: Value(nowMillis),
+        ),
+      );
+      return entryIds;
+    });
+  }
+
+  /// Buat catatan Hutang/Piutang dari sebuah Paket Transaksi:
+  /// - Jika [splitPerItem] = true: membuat 1 catatan hutang per item paket (agar nanti bisa dilunasi
+  ///   sebagian sekaligus lewat fitur Bayar Sekaligus).
+  /// - Jika [splitPerItem] = false: membuat 1 catatan hutang gabungan dengan rincian item pada catatan.
+  Future<List<int>> createDebtsFromTemplate({
+    required int templateId,
+    required String personName,
+    String? personPhone,
+    required String direction,
+    required DateTime createdAt,
+    DateTime? dueDate,
+    int? walletId,
+    int? pocketId,
+    required bool splitPerItem,
+    String extraNote = '',
+  }) async {
+    final tpl = await (select(
+      transactionTemplates,
+    )..where((t) => t.id.equals(templateId))).getSingleOrNull();
+    if (tpl == null) {
+      throw StateError('Paket transaksi tidak ditemukan');
+    }
+    final items =
+        await (select(transactionTemplateItems)
+              ..where((i) => i.templateId.equals(templateId))
+              ..orderBy([
+                (i) => OrderingTerm.asc(i.sortOrder),
+                (i) => OrderingTerm.asc(i.id),
+              ]))
+            .get();
+    if (items.isEmpty) {
+      throw StateError('Paket transaksi tidak memiliki item');
+    }
+
+    final createdMillis = createdAt.toUtc().millisecondsSinceEpoch;
+    final dueMillis = dueDate?.toUtc().millisecondsSinceEpoch;
+    final effectivePocketId = walletId == null ? null : pocketId;
+    final cleanExtra = extraNote.trim();
+
+    return transaction(() async {
+      final person = await findOrCreatePerson(personName, phone: personPhone);
+      final debtIds = <int>[];
+
+      if (splitPerItem) {
+        for (final it in items) {
+          final qtyPrefix = it.quantity > 1 ? '${it.quantity}x ' : '';
+          final baseLabel = '$qtyPrefix${it.itemName}';
+          final noteParts = <String>[
+            baseLabel,
+            if (tpl.merchantName != null && tpl.merchantName!.trim().isNotEmpty)
+              tpl.merchantName!.trim(),
+            if (cleanExtra.isNotEmpty) cleanExtra,
+          ];
+          final id = await into(debts).insert(
+            DebtsCompanion.insert(
+              personId: person.id,
+              direction: direction,
+              principal: it.amount,
+              note: Value(noteParts.join(' • ')),
+              createdAt: createdMillis,
+              dueDate: Value(dueMillis),
+              walletId: Value(walletId),
+              pocketId: Value(effectivePocketId),
+            ),
+          );
+          debtIds.add(id);
+        }
+      } else {
+        final total = items.fold<int>(0, (s, it) => s + it.amount);
+        final itemSummary = items
+            .map(
+              (it) => it.quantity > 1
+                  ? '${it.quantity}x ${it.itemName}'
+                  : it.itemName,
+            )
+            .join(', ');
+        final noteParts = <String>[
+          '${tpl.name}: $itemSummary',
+          if (cleanExtra.isNotEmpty) cleanExtra,
+        ];
+        final id = await into(debts).insert(
+          DebtsCompanion.insert(
+            personId: person.id,
+            direction: direction,
+            principal: total,
+            note: Value(noteParts.join(' • ')),
+            createdAt: createdMillis,
+            dueDate: Value(dueMillis),
+            walletId: Value(walletId),
+            pocketId: Value(effectivePocketId),
+          ),
+        );
+        debtIds.add(id);
+      }
+
+      await (update(
+        transactionTemplates,
+      )..where((t) => t.id.equals(templateId))).write(
+        TransactionTemplatesCompanion(
+          useCount: Value(tpl.useCount + 1),
+          lastUsedAt: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
+        ),
+      );
+      return debtIds;
     });
   }
 

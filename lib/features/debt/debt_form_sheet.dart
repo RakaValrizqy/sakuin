@@ -8,6 +8,8 @@ import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
+import 'package:sakuin/features/template/template_picker_sheet.dart';
+import 'package:sakuin/features/template/template_providers.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
 
 Future<int?> showDebtFormSheet(
@@ -57,6 +59,8 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
   int? _walletId;
   int? _pocketId;
   bool _saving = false;
+  TransactionTemplateWithItems? _selectedTemplate;
+  bool _splitTemplatePerItem = true;
 
   @override
   void initState() {
@@ -98,6 +102,37 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
     super.dispose();
   }
 
+  Future<void> _pickTemplate() async {
+    final picked = await showTemplatePickerSheet(
+      context,
+      filterType: 'expense',
+      title: 'Isi Hutang dari Paket Transaksi',
+      subtitle: 'Bisa dicatat sebagai 1 hutang gabungan atau dipisah tiap item agar mudah dilunasi sebagian.',
+    );
+    if (picked == null || !mounted) return;
+    AppHaptics.selection(ref.read(settingsProvider).hapticsEnabled);
+    final itemSummary = picked.items
+        .map(
+          (it) =>
+              it.quantity > 1 ? '${it.quantity}x ${it.itemName}' : it.itemName,
+        )
+        .join(', ');
+    setState(() {
+      _selectedTemplate = picked;
+      _splitTemplatePerItem = picked.items.length > 1;
+      _amountCtrl.text = CurrencyFormatter.format(
+        picked.totalAmount,
+        withSymbol: false,
+      );
+      if (_noteCtrl.text.trim().isEmpty) {
+        _noteCtrl.text = '${picked.template.name}: $itemSummary';
+      }
+      if (picked.template.defaultWalletId != null) {
+        _walletId = picked.template.defaultWalletId;
+      }
+    });
+  }
+
   Future<void> _save() async {
     final name = _nameCtrl.text.trim();
     final amount = AmountParser.parse(_amountCtrl.text) ?? 0;
@@ -107,7 +142,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
       );
       return;
     }
-    if (amount <= 0) {
+    if (_selectedTemplate == null && amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Masukkan nominal lebih dari Rp 0')),
       );
@@ -115,6 +150,46 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
     }
 
     setState(() => _saving = true);
+    if (widget.existing == null &&
+        _selectedTemplate != null &&
+        _splitTemplatePerItem &&
+        _selectedTemplate!.items.length > 1) {
+      final ids = await ref
+          .read(templateActionsProvider)
+          .createDebtsFromTemplate(
+            templateId: _selectedTemplate!.template.id,
+            personName: name,
+            personPhone: _phoneCtrl.text.trim(),
+            direction: _direction,
+            createdAt: _createdAt,
+            dueDate: _dueDate,
+            walletId: _affectWallet ? _walletId : null,
+            pocketId: _affectWallet ? _pocketId : null,
+            splitPerItem: true,
+            extraNote: '',
+          );
+      AppHaptics.medium(ref.read(settingsProvider).hapticsEnabled);
+      if (mounted) {
+        Navigator.of(context).pop(ids.isNotEmpty ? ids.first : null);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${ids.length} catatan hutang dari paket "${_selectedTemplate!.template.name}" tersimpan!',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    if (amount <= 0) {
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Masukkan nominal lebih dari Rp 0')),
+      );
+      return;
+    }
+
     final id = await ref
         .read(debtActionsProvider)
         .saveDebt(
@@ -129,6 +204,11 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
           walletId: _affectWallet ? _walletId : null,
           pocketId: _affectWallet ? _pocketId : null,
         );
+    if (_selectedTemplate != null) {
+      await ref
+          .read(templateActionsProvider)
+          .markTemplateUsed(_selectedTemplate!.template.id);
+    }
     AppHaptics.medium(ref.read(settingsProvider).hapticsEnabled);
     if (mounted) Navigator.of(context).pop(id);
   }
@@ -140,6 +220,10 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
         ref.watch(walletsWithBalancesProvider).valueOrNull ?? const [];
     final allPockets =
         ref.watch(allActivePocketsProvider).valueOrNull ?? const [];
+    final hasTemplates =
+        (ref.watch(transactionTemplatesProvider).valueOrNull ?? const []).any(
+          (t) => t.template.type == 'expense',
+        );
     if (_walletId == null && wallets.isNotEmpty) {
       _walletId = wallets.first.wallet.id;
     } else if (_walletId != null &&
@@ -188,6 +272,86 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
               selected: {_direction},
               onSelectionChanged: (s) => setState(() => _direction = s.first),
             ),
+            if (widget.existing == null && hasTemplates) ...[
+              const SizedBox(height: 10),
+              if (_selectedTemplate == null)
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _pickTemplate,
+                    icon: const Icon(Icons.layers_outlined, size: 18),
+                    label: const Text('Isi dari Paket Transaksi'),
+                  ),
+                )
+              else
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: cs.primaryContainer.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: cs.primary.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.layers_rounded,
+                            size: 18,
+                            color: cs.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Paket: ${_selectedTemplate!.template.name} (${CurrencyFormatter.format(_selectedTemplate!.totalAmount)})',
+                              style: tt.labelLarge?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Ganti paket',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(
+                              Icons.swap_horiz_rounded,
+                              size: 18,
+                            ),
+                            onPressed: _pickTemplate,
+                          ),
+                          IconButton(
+                            tooltip: 'Batalkan paket',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () =>
+                                setState(() => _selectedTemplate = null),
+                          ),
+                        ],
+                      ),
+                      if (_selectedTemplate!.items.length > 1)
+                        SwitchListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            'Pisah jadi ${_selectedTemplate!.items.length} catatan hutang per item',
+                          ),
+                          subtitle: Text(
+                            'Memudahkan pelunasan sebagian nanti via Bayar Sekaligus',
+                            style: tt.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                          value: _splitTemplatePerItem,
+                          onChanged: (v) =>
+                              setState(() => _splitTemplatePerItem = v),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
             const SizedBox(height: 14),
 
             TextField(

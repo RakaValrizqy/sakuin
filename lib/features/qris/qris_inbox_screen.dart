@@ -14,6 +14,8 @@ import 'package:sakuin/features/category/category_form_sheet.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/debt/settle_debt_from_income_sheet.dart';
 import 'package:sakuin/features/receipt/split_bill_screen.dart';
+import 'package:sakuin/features/template/template_picker_sheet.dart';
+import 'package:sakuin/features/template/template_providers.dart';
 import 'package:sakuin/features/transaction/split_transaction_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 import 'package:sakuin/features/trust/trust_form_sheet.dart';
@@ -755,6 +757,198 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
     }
   }
 
+  Future<void> _applyTemplateToDraft(
+    ImportedQrisDraft draft,
+    List<WalletWithBalance> wallets, {
+    TransactionTemplateWithItems? preselectedTemplate,
+  }) async {
+    if (wallets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Buat minimal 1 dompet terlebih dahulu')),
+      );
+      return;
+    }
+
+    final chosen =
+        preselectedTemplate ??
+        await showTemplatePickerSheet(
+          context,
+          filterType: draft.txType,
+          targetAmount: draft.amount,
+          merchantHint: draft.merchantName,
+          title: 'Pakai Paket untuk Transaksi Ini',
+          subtitle:
+              '${draft.merchantName} • ${CurrencyFormatter.format(draft.amount)}',
+        );
+    if (chosen == null || !mounted) return;
+
+    int walletId =
+        (draft.suggestedWalletId != null &&
+            wallets.any((w) => w.wallet.id == draft.suggestedWalletId))
+        ? draft.suggestedWalletId!
+        : ((chosen.template.defaultWalletId != null &&
+                  wallets.any(
+                    (w) => w.wallet.id == chosen.template.defaultWalletId,
+                  ))
+              ? chosen.template.defaultWalletId!
+              : wallets.first.wallet.id);
+
+    final draftDate = DateTime.fromMillisecondsSinceEpoch(draft.occurredAt)
+        .toLocal();
+    final isExactTotal = chosen.totalAmount == draft.amount;
+
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Pakai Paket "${chosen.template.name}"',
+                style: Theme.of(ctx).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${chosen.items.length} item (${chosen.totalQuantity} qty) • Total paket ${CurrencyFormatter.format(chosen.totalAmount)}',
+                style: Theme.of(ctx).textTheme.bodyMedium,
+              ),
+              if (!isExactTotal) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Theme.of(ctx).colorScheme.tertiaryContainer
+                        .withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    'Nominal notifikasi/QRIS ${CurrencyFormatter.format(draft.amount)} berbeda dengan total paket ${CurrencyFormatter.format(chosen.totalAmount)}. Disarankan ketuk "Sesuaikan Item" agar pas.',
+                    style: Theme.of(ctx).textTheme.bodySmall,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              for (final it in chosen.items)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          it.quantity > 1
+                              ? '• ${it.quantity}x ${it.itemName}'
+                              : '• ${it.itemName}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Text(
+                        CurrencyFormatter.format(it.amount),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int>(
+                initialValue: walletId,
+                decoration: const InputDecoration(labelText: 'Dompet / Saku'),
+                items: [
+                  for (final wb in wallets)
+                    DropdownMenuItem(
+                      value: wb.wallet.id,
+                      child: Text(wb.wallet.name),
+                    ),
+                ],
+                onChanged: (v) {
+                  if (v != null) setModalState(() => walletId = v);
+                },
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.pop(ctx, 'customize'),
+                      icon: const Icon(Icons.tune_rounded, size: 18),
+                      label: const Text('Sesuaikan Item'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => Navigator.pop(ctx, 'apply'),
+                      icon: const Icon(Icons.bolt_rounded, size: 18),
+                      label: const Text('Simpan Langsung'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (action == null || !mounted) return;
+
+    if (action == 'customize') {
+      await ref
+          .read(templateActionsProvider)
+          .markTemplateUsed(chosen.template.id);
+      if (!mounted) return;
+      final saved = await showSplitNewTransactionSheet(
+        context,
+        totalAmount: draft.amount,
+        walletId: walletId,
+        occurredAt: draftDate,
+        merchantName: draft.merchantName,
+        externalRef: draft.emailUid,
+        type: draft.txType,
+        initialTemplate: chosen,
+      );
+      if (saved == true) {
+        await ref.read(qrisSyncServiceProvider).markDraftConfirmed(draft.id);
+      }
+      return;
+    }
+
+    final lowerMerchant = draft.merchantName.trim().toLowerCase();
+    final isGeneric =
+        lowerMerchant == 'pembayaran qris' ||
+        lowerMerchant.startsWith('transaksi ') ||
+        lowerMerchant.startsWith('dana masuk ');
+    await ref
+        .read(templateActionsProvider)
+        .applyTemplate(
+          templateId: chosen.template.id,
+          walletId: walletId,
+          occurredAt: draftDate,
+          externalRef: draft.emailUid,
+          merchantNameOverride:
+              (chosen.template.merchantName == null && !isGeneric)
+              ? draft.merchantName
+              : null,
+        );
+    await ref.read(qrisSyncServiceProvider).markDraftConfirmed(draft.id);
+    AppHaptics.medium(ref.read(settingsProvider).hapticsEnabled);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Paket "${chosen.template.name}" (${chosen.items.length} item) tersimpan!',
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _splitDraft(
     ImportedQrisDraft draft,
     List<WalletWithBalance> wallets,
@@ -920,6 +1114,8 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
         ref.watch(incomeCategoriesProvider).valueOrNull ?? const [];
     final merchantMemories =
         ref.watch(merchantMemoryListProvider).valueOrNull ?? const [];
+    final templates =
+        ref.watch(transactionTemplatesProvider).valueOrNull ?? const [];
 
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
@@ -1381,6 +1577,16 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
                                     draft,
                                     merchantMemories,
                                   );
+                                  final matchedTemplate =
+                                      TemplateMatcher.findBestMatch(
+                                        templates,
+                                        amount: draft.amount,
+                                        merchantName: draft.merchantName,
+                                        type: draft.txType,
+                                      );
+                                  final hasTemplatesOfType = templates.any(
+                                    (t) => t.template.type == draft.txType,
+                                  );
                                   final typeCats = isIncome
                                       ? incomeCats
                                       : expenseCats;
@@ -1508,6 +1714,71 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
                                                 color: cs.onSurfaceVariant,
                                               ),
                                             ),
+                                            if (matchedTemplate != null) ...[
+                                              const SizedBox(height: 8),
+                                              InkWell(
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                                onTap: () =>
+                                                    _applyTemplateToDraft(
+                                                      draft,
+                                                      wallets,
+                                                      preselectedTemplate:
+                                                          matchedTemplate,
+                                                    ),
+                                                child: Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 7,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: cs.secondaryContainer
+                                                        .withValues(
+                                                          alpha: 0.55,
+                                                        ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          10,
+                                                        ),
+                                                  ),
+                                                  child: Row(
+                                                    children: [
+                                                      Icon(
+                                                        Icons.layers_rounded,
+                                                        size: 15,
+                                                        color: cs
+                                                            .onSecondaryContainer,
+                                                      ),
+                                                      const SizedBox(width: 6),
+                                                      Expanded(
+                                                        child: Text(
+                                                          'Cocok Paket: ${matchedTemplate.template.name} (${matchedTemplate.items.length} item • ${CurrencyFormatter.format(matchedTemplate.totalAmount)})',
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: tt.labelSmall
+                                                              ?.copyWith(
+                                                                color: cs
+                                                                    .onSecondaryContainer,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                      Icon(
+                                                        Icons
+                                                            .chevron_right_rounded,
+                                                        size: 16,
+                                                        color: cs
+                                                            .onSecondaryContainer,
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                             if (hintLabel != null) ...[
                                               const SizedBox(height: 8),
                                               Container(
@@ -1594,6 +1865,21 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
                                                       'Masuk Titipan',
                                                     ),
                                                   ),
+                                                  if (hasTemplatesOfType)
+                                                    OutlinedButton.icon(
+                                                      onPressed: () =>
+                                                          _applyTemplateToDraft(
+                                                            draft,
+                                                            wallets,
+                                                          ),
+                                                      icon: const Icon(
+                                                        Icons.layers_outlined,
+                                                        size: 16,
+                                                      ),
+                                                      label: const Text(
+                                                        'Pakai Paket',
+                                                      ),
+                                                    ),
                                                 ],
                                                 if (!isIncome) ...[
                                                   OutlinedButton.icon(
@@ -1624,6 +1910,21 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
                                                       'Pecah Item',
                                                     ),
                                                   ),
+                                                  if (hasTemplatesOfType)
+                                                    OutlinedButton.icon(
+                                                      onPressed: () =>
+                                                          _applyTemplateToDraft(
+                                                            draft,
+                                                            wallets,
+                                                          ),
+                                                      icon: const Icon(
+                                                        Icons.layers_outlined,
+                                                        size: 16,
+                                                      ),
+                                                      label: const Text(
+                                                        'Pakai Paket',
+                                                      ),
+                                                    ),
                                                   OutlinedButton.icon(
                                                     onPressed: () =>
                                                         _splitBillDraft(

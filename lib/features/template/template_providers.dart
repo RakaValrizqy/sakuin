@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/db/db_provider.dart';
+import 'package:sakuin/core/services/notification_service.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 
 final transactionTemplatesProvider =
@@ -49,19 +50,200 @@ class TemplateActions {
     required int walletId,
     DateTime? occurredAt,
     String? attachmentPath,
+    String? externalRef,
+    String? merchantNameOverride,
   }) async {
     final groupId = await _db.applyTransactionTemplate(
       templateId: templateId,
       walletId: walletId,
       occurredAt: occurredAt,
       attachmentPath: attachmentPath,
+      externalRef: externalRef,
+      merchantNameOverride: merchantNameOverride,
     );
     _bumpRevision();
     return groupId;
   }
 
+  Future<void> markTemplateUsed(int templateId) async {
+    await _db.markTemplateUsed(templateId);
+  }
+
+  Future<List<int>> applyTemplateToTrustFund({
+    required int templateId,
+    required int trustFundId,
+    required int walletId,
+    DateTime? occurredAt,
+    String? attachmentPath,
+    String? externalRef,
+    String note = '',
+  }) async {
+    final ids = await _db.applyTemplateToTrustFund(
+      templateId: templateId,
+      trustFundId: trustFundId,
+      walletId: walletId,
+      occurredAt: occurredAt,
+      attachmentPath: attachmentPath,
+      externalRef: externalRef,
+      note: note,
+    );
+    _bumpRevision();
+    return ids;
+  }
+
+  Future<List<int>> createDebtsFromTemplate({
+    required int templateId,
+    required String personName,
+    String? personPhone,
+    required String direction,
+    required DateTime createdAt,
+    DateTime? dueDate,
+    int? walletId,
+    int? pocketId,
+    required bool splitPerItem,
+    String extraNote = '',
+  }) async {
+    final ids = await _db.createDebtsFromTemplate(
+      templateId: templateId,
+      personName: personName,
+      personPhone: personPhone,
+      direction: direction,
+      createdAt: createdAt,
+      dueDate: dueDate,
+      walletId: walletId,
+      pocketId: pocketId,
+      splitPerItem: splitPerItem,
+      extraNote: extraNote,
+    );
+    _bumpRevision();
+
+    if (dueDate != null && ids.isNotEmpty) {
+      final notif = _ref.read(notificationServiceProvider);
+      final person = await _db.findOrCreatePerson(personName);
+      final allDebts = await _db.getDebtsWithSummary();
+      for (final id in ids) {
+        final d = allDebts.where((x) => x.debt.id == id).firstOrNull;
+        if (d != null) {
+          await notif.scheduleDebtReminder(
+            debtId: id,
+            personName: person.name,
+            direction: direction,
+            remaining: d.remaining,
+            dueDate: dueDate,
+          );
+        }
+      }
+    }
+    return ids;
+  }
+
   Future<void> deleteTemplate(int templateId) async {
     await _db.deleteTransactionTemplate(templateId);
     _bumpRevision();
+  }
+}
+
+/// Utilitas pencocokan Paket Transaksi terhadap transaksi QRIS / Notifikasi / nominal target.
+class TemplateMatcher {
+  TemplateMatcher._();
+
+  static bool _isGenericMerchant(String? raw) {
+    final lower = (raw ?? '').trim().toLowerCase();
+    return lower.isEmpty ||
+        lower == 'pembayaran qris' ||
+        lower.startsWith('transaksi ') ||
+        lower.startsWith('dana masuk ');
+  }
+
+  /// Skor relevansi paket terhadap (amount, merchantHint, type):
+  /// - 3: tipe cocok + nominal persis sama + merchant cocok
+  /// - 2: tipe cocok + nominal persis sama
+  /// - 1: tipe cocok + merchant cocok
+  /// - 0: tidak cocok langsung
+  static int matchScore(
+    TransactionTemplateWithItems tpl, {
+    int? targetAmount,
+    String? merchantHint,
+    String? filterType,
+  }) {
+    if (filterType != null && tpl.template.type != filterType) return -1;
+    final exactAmount =
+        targetAmount != null &&
+        targetAmount > 0 &&
+        tpl.totalAmount == targetAmount;
+    var merchantMatch = false;
+    if (!_isGenericMerchant(merchantHint) &&
+        tpl.template.merchantName != null &&
+        tpl.template.merchantName!.trim().isNotEmpty) {
+      final a = AppDatabase.normalizeItemName(merchantHint!);
+      final b = AppDatabase.normalizeItemName(tpl.template.merchantName!);
+      if (a.length >= 3 &&
+          b.length >= 3 &&
+          (a == b || a.contains(b) || b.contains(a))) {
+        merchantMatch = true;
+      }
+    }
+    if (exactAmount && merchantMatch) return 3;
+    if (exactAmount) return 2;
+    if (merchantMatch) return 1;
+    return 0;
+  }
+
+  /// Cari 1 paket terbaik yang benar-benar cocok (nominal sama persis atau merchant cocok).
+  static TransactionTemplateWithItems? findBestMatch(
+    List<TransactionTemplateWithItems> templates, {
+    required int amount,
+    String? merchantName,
+    required String type,
+  }) {
+    TransactionTemplateWithItems? best;
+    var bestScore = 0;
+    for (final tpl in templates) {
+      final score = matchScore(
+        tpl,
+        targetAmount: amount,
+        merchantHint: merchantName,
+        filterType: type,
+      );
+      if (score > bestScore) {
+        bestScore = score;
+        best = tpl;
+      } else if (score > 0 &&
+          score == bestScore &&
+          best != null &&
+          tpl.template.useCount > best.template.useCount) {
+        best = tpl;
+      }
+    }
+    return best;
+  }
+
+  /// Urutkan daftar paket: paket paling relevan di atas, lalu berdasarkan useCount tertinggi.
+  static List<TransactionTemplateWithItems> sortByRelevance(
+    List<TransactionTemplateWithItems> templates, {
+    int? targetAmount,
+    String? merchantHint,
+    String? filterType,
+  }) {
+    final filtered = filterType == null
+        ? List<TransactionTemplateWithItems>.from(templates)
+        : templates.where((t) => t.template.type == filterType).toList();
+    filtered.sort((a, b) {
+      final sa = matchScore(
+        a,
+        targetAmount: targetAmount,
+        merchantHint: merchantHint,
+        filterType: filterType,
+      );
+      final sb = matchScore(
+        b,
+        targetAmount: targetAmount,
+        merchantHint: merchantHint,
+        filterType: filterType,
+      );
+      if (sb != sa) return sb.compareTo(sa);
+      return b.template.useCount.compareTo(a.template.useCount);
+    });
+    return filtered;
   }
 }

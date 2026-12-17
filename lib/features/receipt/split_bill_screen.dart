@@ -12,6 +12,8 @@ import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
+import 'package:sakuin/features/template/template_picker_sheet.dart';
+import 'package:sakuin/features/template/template_providers.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
 import 'package:share_plus/share_plus.dart';
@@ -94,6 +96,45 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
     discount: widget.discount,
     proportionalExtras: _proportionalExtras,
   );
+
+  Future<void> _loadItemsFromTemplate() async {
+    final picked = await showTemplatePickerSheet(
+      context,
+      filterType: 'expense',
+      targetAmount: widget.expectedTotal,
+      merchantHint: widget.merchantName,
+      title: 'Muat Item Split Bill dari Paket',
+      subtitle: 'Pilih paket untuk mengisi daftar item Split Bill otomatis.',
+    );
+    if (picked == null || !mounted) return;
+    AppHaptics.selection(ref.read(settingsProvider).hapticsEnabled);
+    await ref
+        .read(templateActionsProvider)
+        .markTemplateUsed(picked.template.id);
+    if (!mounted) return;
+
+    final loaded = <SplitBillItem>[
+      for (final it in picked.items)
+        SplitBillItem(
+          id: 'item_${_nextIdCounter++}',
+          name: it.quantity > 1
+              ? '${it.quantity}x ${it.itemName}'
+              : it.itemName,
+          amount: it.amount,
+          assignedPersonIds: const {_selfId},
+        ),
+    ];
+    setState(() {
+      _items = loaded;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '${loaded.length} item dimuat dari paket "${picked.template.name}"',
+        ),
+      ),
+    );
+  }
 
   Future<void> _addParticipantDialog(List<Person> existingPeople) async {
     final ctrl = TextEditingController();
@@ -690,7 +731,14 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Pilih Item Tiap Orang', style: tt.titleMedium),
+              Expanded(
+                child: Text('Pilih Item Tiap Orang', style: tt.titleMedium),
+              ),
+              TextButton.icon(
+                onPressed: _loadItemsFromTemplate,
+                icon: const Icon(Icons.layers_outlined, size: 18),
+                label: const Text('Paket'),
+              ),
               TextButton.icon(
                 onPressed: () => _addOrEditItemDialog(),
                 icon: const Icon(Icons.add_rounded, size: 18),

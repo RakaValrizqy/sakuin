@@ -12,6 +12,8 @@ import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/attachment_picker_card.dart';
 import 'package:sakuin/core/widgets/nominal_shortcut_bar.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
+import 'package:sakuin/features/template/template_picker_sheet.dart';
+import 'package:sakuin/features/template/template_providers.dart';
 import 'package:sakuin/features/trust/trust_providers.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
 
@@ -543,6 +545,105 @@ class _RecordToTrustFundSheetState
     }
   }
 
+  Future<void> _pickTemplateForTrust() async {
+    final picked = await showTemplatePickerSheet(
+      context,
+      filterType: 'expense',
+      targetAmount: AmountParser.parse(_amountCtrl.text),
+      merchantHint: _merchantCtrl.text.trim(),
+      title: 'Pakai Paket untuk Dana Titipan',
+      subtitle: 'Catat seluruh item paket langsung ke amplop Dana Titipan ini.',
+    );
+    if (picked == null || !mounted) return;
+    final haptics = ref.read(settingsProvider).hapticsEnabled;
+
+    if (picked.items.length == 1) {
+      final it = picked.items.single;
+      AppHaptics.selection(haptics);
+      await ref
+          .read(templateActionsProvider)
+          .markTemplateUsed(picked.template.id);
+      if (!mounted) return;
+      setState(() {
+        _quantity = it.quantity < 1 ? 1 : it.quantity;
+        _unitPriceCtrl.text = it.unitPrice > 0
+            ? CurrencyFormatter.format(it.unitPrice, withSymbol: false)
+            : '';
+        _amountCtrl.text = CurrencyFormatter.format(
+          it.amount,
+          withSymbol: false,
+        );
+        _titleCtrl.text = it.itemName;
+        if (picked.template.merchantName != null &&
+            picked.template.merchantName!.trim().isNotEmpty) {
+          _merchantCtrl.text = picked.template.merchantName!.trim();
+        }
+        if (_noteCtrl.text.trim().isEmpty && it.note.isNotEmpty) {
+          _noteCtrl.text = it.note;
+        }
+      });
+      return;
+    }
+
+    if (_fundId == null || _walletId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pilih Dana Titipan dan Dompet terlebih dahulu'),
+        ),
+      );
+      return;
+    }
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Catat ${picked.items.length} Item ke Dana Titipan?'),
+        content: Text(
+          'Paket "${picked.template.name}" (${CurrencyFormatter.format(picked.totalAmount)}) akan dicatat sebagai ${picked.items.length} pemakaian dana titipan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Catat Semua'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    setState(() => _saving = true);
+    try {
+      await ref
+          .read(templateActionsProvider)
+          .applyTemplateToTrustFund(
+            templateId: picked.template.id,
+            trustFundId: _fundId!,
+            walletId: _walletId!,
+            occurredAt: _occurredAt,
+            attachmentPath: _attachmentPath,
+            externalRef: widget.externalRef,
+            note: _noteCtrl.text.trim(),
+          );
+      AppHaptics.medium(haptics);
+      if (mounted) {
+        Navigator.of(context).pop(true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Paket "${picked.template.name}" (${picked.items.length} item) dicatat ke Dana Titipan!',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   Future<void> _save() async {
     final amount = AmountParser.parse(_amountCtrl.text) ?? 0;
     if (amount <= 0) {
@@ -604,6 +705,10 @@ class _RecordToTrustFundSheetState
     final selectableFunds = openFunds.isNotEmpty ? openFunds : allFunds;
     final wallets =
         ref.watch(walletsWithBalancesProvider).valueOrNull ?? const [];
+    final hasExpenseTemplates =
+        (ref.watch(transactionTemplatesProvider).valueOrNull ?? const []).any(
+          (t) => t.template.type == 'expense',
+        );
     final haptics = ref.watch(settingsProvider.select((s) => s.hapticsEnabled));
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
@@ -717,6 +822,18 @@ class _RecordToTrustFundSheetState
                   ],
                   onChanged: (v) => setState(() => _fundId = v),
                 ),
+              const SizedBox(height: 12),
+            ],
+
+            if (_entryType == 'spend' && hasExpenseTemplates) ...[
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _saving ? null : _pickTemplateForTrust,
+                  icon: const Icon(Icons.layers_outlined, size: 18),
+                  label: const Text('Pakai Paket Transaksi'),
+                ),
+              ),
               const SizedBox(height: 12),
             ],
 

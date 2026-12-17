@@ -17,6 +17,9 @@ import 'package:sakuin/core/widgets/nominal_shortcut_bar.dart';
 import 'package:sakuin/features/category/category_form_sheet.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
 import 'package:sakuin/features/debt/settle_debt_from_income_sheet.dart';
+import 'package:sakuin/features/template/template_picker_sheet.dart';
+import 'package:sakuin/features/template/template_providers.dart';
+import 'package:sakuin/features/transaction/split_transaction_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 import 'package:sakuin/features/trust/trust_form_sheet.dart';
 import 'package:sakuin/features/trust/trust_providers.dart';
@@ -160,6 +163,150 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
         _setUnitPriceValue(total);
       }
     });
+  }
+
+  Future<void> _applyTemplateFromForm() async {
+    final picked = await showTemplatePickerSheet(
+      context,
+      filterType: _type == 'transfer' ? 'expense' : _type,
+      targetAmount: _parsedAmount > 0 ? _parsedAmount : null,
+      merchantHint: _merchantCtrl.text.trim(),
+      title: 'Pakai Paket Transaksi',
+      subtitle:
+          'Pilih paket untuk mengisi form atau mencatat multi-item langsung.',
+    );
+    if (picked == null || !mounted) return;
+    final haptics = ref.read(settingsProvider).hapticsEnabled;
+
+    if (picked.items.length == 1) {
+      final it = picked.items.single;
+      AppHaptics.selection(haptics);
+      await ref
+          .read(templateActionsProvider)
+          .markTemplateUsed(picked.template.id);
+      if (!mounted) return;
+      setState(() {
+        _type = picked.template.type;
+        _quantity = it.quantity < 1 ? 1 : it.quantity;
+        _setUnitPriceValue(it.unitPrice);
+        _setAmountValue(it.amount);
+        _itemCtrl.text = it.itemName;
+        if (picked.template.merchantName != null) {
+          _merchantCtrl.text = picked.template.merchantName!;
+        }
+        if (it.categoryId != null) _categoryId = it.categoryId;
+        if (it.pocketId != null) _pocketId = it.pocketId;
+        if (picked.template.defaultWalletId != null) {
+          _walletId = picked.template.defaultWalletId;
+        }
+        final itemNote = it.note.isNotEmpty ? it.note : picked.template.note;
+        if (itemNote.isNotEmpty) {
+          _noteCtrl.text = itemNote;
+          _showNoteField = true;
+        }
+      });
+      await _loadCategories();
+      return;
+    }
+
+    final wallets =
+        ref.read(walletsWithBalancesProvider).valueOrNull ?? const [];
+    final effectiveWalletId =
+        _walletId ??
+        picked.template.defaultWalletId ??
+        (wallets.isNotEmpty ? wallets.first.wallet.id : null);
+    if (effectiveWalletId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pilih dompet terlebih dahulu')),
+      );
+      return;
+    }
+
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Pakai Paket "${picked.template.name}"',
+              style: Theme.of(ctx).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '${picked.items.length} item (${picked.totalQuantity} qty) • Total ${CurrencyFormatter.format(picked.totalAmount)}',
+              style: Theme.of(ctx).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => Navigator.pop(ctx, 'customize'),
+                    icon: const Icon(Icons.tune_rounded, size: 18),
+                    label: const Text('Sesuaikan Item'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () => Navigator.pop(ctx, 'apply'),
+                    icon: const Icon(Icons.bolt_rounded, size: 18),
+                    label: const Text('Catat Langsung'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+
+    if (choice == 'customize') {
+      await ref
+          .read(templateActionsProvider)
+          .markTemplateUsed(picked.template.id);
+      if (!mounted) return;
+      final saved = await showSplitNewTransactionSheet(
+        context,
+        totalAmount: picked.totalAmount,
+        walletId: effectiveWalletId,
+        occurredAt: _occurredAt,
+        merchantName: picked.template.merchantName ?? picked.template.name,
+        externalRef: widget.externalRef,
+        type: picked.template.type,
+        initialTemplate: picked,
+      );
+      if (saved == true && mounted) {
+        Navigator.of(context).pop(true);
+      }
+      return;
+    }
+
+    await ref
+        .read(templateActionsProvider)
+        .applyTemplate(
+          templateId: picked.template.id,
+          walletId: effectiveWalletId,
+          occurredAt: _occurredAt,
+          attachmentPath: _attachmentPath,
+          externalRef: widget.externalRef,
+        );
+    AppHaptics.medium(haptics);
+    if (mounted) {
+      Navigator.of(context).pop(true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Paket "${picked.template.name}" (${CurrencyFormatter.format(picked.totalAmount)}) berhasil dicatat!',
+          ),
+        ),
+      );
+    }
   }
 
   @override
@@ -661,12 +808,21 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                     style: tt.titleLarge,
                   ),
                 ),
-                if (!isEdit)
+                if (!isEdit) ...[
+                  if ((ref.watch(transactionTemplatesProvider).valueOrNull ??
+                          const [])
+                      .isNotEmpty)
+                    IconButton(
+                      tooltip: 'Pakai Paket Transaksi',
+                      icon: const Icon(Icons.layers_outlined),
+                      onPressed: _applyTemplateFromForm,
+                    ),
                   TextButton.icon(
                     onPressed: _repeatLastTransaction,
                     icon: const Icon(Icons.history_rounded, size: 18),
-                    label: const Text('Ulangi terakhir'),
+                    label: const Text('Ulangi'),
                   ),
+                ],
               ],
             ),
           ),

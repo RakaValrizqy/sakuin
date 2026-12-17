@@ -10,6 +10,8 @@ import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/features/category/category_providers.dart';
+import 'package:sakuin/features/template/template_picker_sheet.dart';
+import 'package:sakuin/features/template/template_providers.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
 
@@ -39,6 +41,7 @@ Future<bool?> showSplitNewTransactionSheet(
   required String merchantName,
   String? externalRef,
   String type = 'expense',
+  TransactionTemplateWithItems? initialTemplate,
 }) {
   return showModalBottomSheet<bool>(
     context: context,
@@ -54,6 +57,7 @@ Future<bool?> showSplitNewTransactionSheet(
         newMerchantName: merchantName,
         newExternalRef: externalRef,
         newType: type,
+        initialTemplate: initialTemplate,
       ),
     ),
   );
@@ -146,6 +150,7 @@ class SplitTransactionSheet extends ConsumerStatefulWidget {
     this.newMerchantName,
     this.newExternalRef,
     this.newType = 'expense',
+    this.initialTemplate,
   });
 
   final TransactionDetail? existingDetail;
@@ -155,6 +160,7 @@ class SplitTransactionSheet extends ConsumerStatefulWidget {
   final String? newMerchantName;
   final String? newExternalRef;
   final String newType;
+  final TransactionTemplateWithItems? initialTemplate;
 
   @override
   ConsumerState<SplitTransactionSheet> createState() =>
@@ -282,8 +288,36 @@ class _SplitTransactionSheetState extends ConsumerState<SplitTransactionSheet> {
       final noteStr = (widget.newMerchantName ?? '').isNotEmpty
           ? 'QRIS • ${widget.newMerchantName}'
           : '';
-      _rows.add(_SplitRowData(categoryId: defaultCatId, note: noteStr));
-      _rows.add(_SplitRowData(categoryId: defaultCatId, note: noteStr));
+      if (widget.initialTemplate != null &&
+          widget.initialTemplate!.items.isNotEmpty) {
+        final tpl = widget.initialTemplate!;
+        if (_merchantCtrl.text.trim().isEmpty &&
+            tpl.template.merchantName != null &&
+            tpl.template.merchantName!.trim().isNotEmpty) {
+          _merchantCtrl.text = tpl.template.merchantName!.trim();
+        }
+        for (final it in tpl.items) {
+          _rows.add(
+            _SplitRowData(
+              name: it.itemName,
+              quantity: it.quantity,
+              unitPriceText: it.unitPrice > 0
+                  ? CurrencyFormatter.format(it.unitPrice, withSymbol: false)
+                  : '',
+              amountText: CurrencyFormatter.format(
+                it.amount,
+                withSymbol: false,
+              ),
+              categoryId: it.categoryId ?? defaultCatId,
+              pocketId: it.pocketId,
+              note: it.note.isNotEmpty ? it.note : noteStr,
+            ),
+          );
+        }
+      } else {
+        _rows.add(_SplitRowData(categoryId: defaultCatId, note: noteStr));
+        _rows.add(_SplitRowData(categoryId: defaultCatId, note: noteStr));
+      }
     }
 
     final db = ref.read(appDatabaseProvider);
@@ -436,6 +470,148 @@ class _SplitTransactionSheetState extends ConsumerState<SplitTransactionSheet> {
     });
   }
 
+  Future<void> _loadFromTemplate() async {
+    final picked = await showTemplatePickerSheet(
+      context,
+      filterType: _type,
+      targetAmount: _targetTotal,
+      merchantHint: _merchantCtrl.text.trim().isNotEmpty
+          ? _merchantCtrl.text.trim()
+          : _merchantNote,
+      title: 'Isi Item dari Paket',
+      subtitle: 'Semua item, qty, kategori, & pos dari paket akan mengisi daftar di bawah.',
+    );
+    if (picked == null || !mounted) return;
+    AppHaptics.selection(ref.read(settingsProvider).hapticsEnabled);
+    await ref
+        .read(templateActionsProvider)
+        .markTemplateUsed(picked.template.id);
+    if (!mounted) return;
+
+    final oldRows = List<_SplitRowData>.from(_rows);
+    final nextRows = <_SplitRowData>[];
+    for (final it in picked.items) {
+      final row = _SplitRowData(
+        name: it.itemName,
+        quantity: it.quantity,
+        unitPriceText: it.unitPrice > 0
+            ? CurrencyFormatter.format(it.unitPrice, withSymbol: false)
+            : '',
+        amountText: CurrencyFormatter.format(it.amount, withSymbol: false),
+        categoryId: it.categoryId,
+        pocketId: it.pocketId,
+        note: it.note.isNotEmpty ? it.note : picked.template.note,
+      );
+      _attachFocusListener(row);
+      nextRows.add(row);
+    }
+
+    setState(() {
+      _rows
+        ..clear()
+        ..addAll(nextRows);
+      _focusedRowIndex = null;
+      if (_merchantCtrl.text.trim().isEmpty &&
+          picked.template.merchantName != null &&
+          picked.template.merchantName!.trim().isNotEmpty) {
+        _merchantCtrl.text = picked.template.merchantName!.trim();
+      }
+    });
+    for (final r in oldRows) {
+      r.dispose();
+    }
+  }
+
+  Future<void> _saveCurrentAsTemplate() async {
+    final validItems = <TemplateItemInput>[];
+    for (var i = 0; i < _rows.length; i++) {
+      final r = _rows[i];
+      final amt = r.parsedAmount;
+      if (amt <= 0) continue;
+      final qty = r.quantity < 1 ? 1 : r.quantity;
+      final unit = r.parsedUnitPrice ?? (amt ~/ qty);
+      validItems.add(
+        TemplateItemInput(
+          itemName: r.nameCtrl.text.trim().isEmpty
+              ? 'Item ${i + 1}'
+              : r.nameCtrl.text.trim(),
+          quantity: qty,
+          unitPrice: unit > 0 ? unit : amt,
+          amount: amt,
+          categoryId: r.categoryId,
+          pocketId: r.pocketId,
+          note: r.noteCtrl.text.trim(),
+        ),
+      );
+    }
+    if (validItems.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Isi minimal 1 item dulu untuk dijadikan paket'),
+        ),
+      );
+      return;
+    }
+
+    final nameCtrl = TextEditingController(
+      text: _merchantCtrl.text.trim().isNotEmpty
+          ? 'Paket ${_merchantCtrl.text.trim()}'
+          : 'Paket ${validItems.first.itemName}',
+    );
+    final tplName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Simpan Sebagai Paket'),
+        content: TextField(
+          controller: nameCtrl,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Nama Paket Transaksi',
+            hintText: 'Contoh: Sarapan Rutin, Belanja Indomaret',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final v = nameCtrl.text.trim();
+              if (v.isNotEmpty) Navigator.pop(ctx, v);
+            },
+            child: const Text('Simpan Paket'),
+          ),
+        ],
+      ),
+    );
+    nameCtrl.dispose();
+    if (tplName == null || !mounted) return;
+
+    await ref
+        .read(templateActionsProvider)
+        .saveTemplate(
+          name: tplName,
+          type: _type,
+          merchantName: _merchantCtrl.text.trim().isEmpty
+              ? null
+              : _merchantCtrl.text.trim(),
+          defaultWalletId: _walletId,
+          items: validItems,
+        );
+    AppHaptics.medium(ref.read(settingsProvider).hapticsEnabled);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Paket "$tplName" (${validItems.length} item) tersimpan!',
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _save() async {
     if (_saving || _walletId == null) return;
     final validComponents = <SplitComponentInput>[];
@@ -575,6 +751,39 @@ class _SplitTransactionSheetState extends ConsumerState<SplitTransactionSheet> {
                       TextButton(
                         onPressed: _splitEqually,
                         child: const Text('Bagi rata'),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Aksi cepat Paket Transaksi (Muat dari Paket / Simpan pecahan sebagai Paket)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _loadFromTemplate,
+                          icon: const Icon(Icons.layers_outlined, size: 16),
+                          label: const Text('Isi dari Paket'),
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _saveCurrentAsTemplate,
+                          icon: const Icon(
+                            Icons.bookmark_add_outlined,
+                            size: 16,
+                          ),
+                          label: const Text('Simpan jadi Paket'),
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ),
                       ),
                     ],
                   ),
