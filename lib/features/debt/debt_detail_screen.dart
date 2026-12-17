@@ -11,6 +11,7 @@ import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/utils/quick_input_parser.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
+import 'package:sakuin/core/widgets/attachment_picker_card.dart';
 import 'package:sakuin/core/widgets/nominal_shortcut_bar.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/debt/debt_form_sheet.dart';
@@ -43,6 +44,224 @@ class DebtDetailScreen extends ConsumerWidget {
     final cached = ref.read(expenseCategoriesProvider).valueOrNull;
     if (cached != null && cached.isNotEmpty) return cached;
     return ref.read(appDatabaseProvider).getCategoriesByRecentUsage('expense');
+  }
+
+  Future<List<Category>> _loadIncomeCategories(WidgetRef ref) async {
+    final cached = ref.read(incomeCategoriesProvider).valueOrNull;
+    if (cached != null && cached.isNotEmpty) return cached;
+    return ref.read(appDatabaseProvider).getCategoriesByRecentUsage('income');
+  }
+
+  Future<void> _showForgiveDebtSheet(
+    BuildContext context,
+    WidgetRef ref,
+    DebtWithSummary item,
+  ) async {
+    final isTheyOwe = item.debt.direction == 'they_owe';
+    final wallets = await _loadActiveWallets(ref);
+    final categories = isTheyOwe
+        ? await _loadExpenseCategories(ref)
+        : await _loadIncomeCategories(ref);
+    if (!context.mounted) return;
+
+    final haptics = ref.read(settingsProvider).hapticsEnabled;
+    final amountCtrl = TextEditingController(
+      text: CurrencyFormatter.format(item.remaining, withSymbol: false),
+    );
+    final noteCtrl = TextEditingController();
+    var occurredAt = DateTime.now();
+
+    // Opsi 1 (konfirmasi user): Piutang default catat ke Laporan Pengeluaran (saldo dompet tetap 0).
+    // Hutang Saya default tutup saja tanpa masuk laporan (opsional catat sebagai Pemasukan Hadiah).
+    var recordInReport = isTheyOwe;
+
+    int? categoryId;
+    if (categories.isNotEmpty) {
+      categoryId =
+          categories
+              .where(
+                (c) =>
+                    c.name.toLowerCase().contains('hadiah') ||
+                    c.name.toLowerCase().contains('sedekah') ||
+                    c.name.toLowerCase().contains('sosial') ||
+                    c.name.toLowerCase().contains('donasi'),
+              )
+              .firstOrNull
+              ?.id ??
+          categories
+              .where((c) => c.name.toLowerCase() == 'lainnya')
+              .firstOrNull
+              ?.id ??
+          categories.first.id;
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final tt = Theme.of(ctx).textTheme;
+          final cs = Theme.of(ctx).colorScheme;
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(ctx).bottom,
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    isTheyOwe
+                        ? 'Ikhlaskan Piutang'
+                        : 'Anggap Lunas / Dibebaskan',
+                    style: tt.titleLarge,
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: cs.secondaryContainer.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      isTheyOwe
+                          ? 'Piutang ke ${item.person.name} akan ditandai lunas. Saldo fisik dompet & pos budget TIDAK berubah (0 perubahan).'
+                          : 'Hutang ke ${item.person.name} akan ditutup sebagai lunas/dibebaskan. Saldo fisik dompet & pos budget TIDAK berubah.',
+                      style: tt.bodySmall,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: amountCtrl,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [ThousandsSeparatorInputFormatter()],
+                    onChanged: (_) => setModalState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Nominal yang diikhlaskan',
+                      prefixText: 'Rp ',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  NominalShortcutBar(
+                    controller: amountCtrl,
+                    hapticsEnabled: haptics,
+                    onChanged: () => setModalState(() {}),
+                  ),
+                  const SizedBox(height: 8),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.calendar_today_rounded),
+                    title: const Text('Tanggal'),
+                    trailing: Text(AppDateUtils.formatShortDate(occurredAt)),
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: ctx,
+                        initialDate: occurredAt,
+                        firstDate: DateTime(2000),
+                        lastDate: DateTime(2100),
+                      );
+                      if (picked != null) {
+                        setModalState(() => occurredAt = picked);
+                      }
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      isTheyOwe
+                          ? 'Catat sebagai Pengeluaran'
+                          : 'Catat sebagai Pemasukan Hadiah',
+                    ),
+                    subtitle: Text(
+                      isTheyOwe
+                          ? 'Masuk ke Laporan Pengeluaran (mis. Hadiah/Sedekah) tanpa memotong dompet lagi'
+                          : 'Opsional: masukkan ke Laporan Pemasukan tanpa mengubah saldo dompet',
+                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                    value: recordInReport,
+                    onChanged: wallets.isEmpty
+                        ? null
+                        : (v) => setModalState(() => recordInReport = v),
+                  ),
+                  if (recordInReport && categories.isNotEmpty) ...[
+                    DropdownButtonFormField<int>(
+                      key: ValueKey('forgive_cat_$categoryId'),
+                      initialValue: categoryId,
+                      decoration: InputDecoration(
+                        labelText: isTheyOwe
+                            ? 'Kategori Pengeluaran'
+                            : 'Kategori Pemasukan',
+                      ),
+                      items: [
+                        for (final c in categories)
+                          DropdownMenuItem(value: c.id, child: Text(c.name)),
+                      ],
+                      onChanged: (v) => setModalState(() => categoryId = v),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  TextField(
+                    controller: noteCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Catatan (opsional)',
+                      hintText: 'Contoh: Diikhlaskan / traktir teman',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () async {
+                        final amt = AmountParser.parse(amountCtrl.text) ?? 0;
+                        if (amt <= 0) return;
+                        await ref
+                            .read(debtActionsProvider)
+                            .forgiveDebt(
+                              debtSummary: item,
+                              amount: amt,
+                              occurredAt: occurredAt,
+                              recordInReport: recordInReport,
+                              categoryId: recordInReport ? categoryId : null,
+                              fallbackWalletId: wallets.isNotEmpty
+                                  ? wallets.first.wallet.id
+                                  : null,
+                              note: noteCtrl.text.trim(),
+                            );
+                        AppHaptics.medium(haptics);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                recordInReport
+                                    ? '${CurrencyFormatter.format(amt)} diikhlaskan & dicatat ke laporan (saldo dompet tetap)'
+                                    : '${CurrencyFormatter.format(amt)} dianggap lunas tanpa mengubah dompet',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.volunteer_activism_rounded),
+                      label: Text(
+                        isTheyOwe
+                            ? 'Ikhlaskan Sekarang'
+                            : 'Tandai Lunas / Dibebaskan',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    amountCtrl.dispose();
+    noteCtrl.dispose();
   }
 
   Future<void> _showAddPaymentSheet(
@@ -86,6 +305,7 @@ class DebtDetailScreen extends ConsumerWidget {
             ?.id ??
         (expenseCategories.isNotEmpty ? expenseCategories.first.id : null);
     var paidAt = DateTime.now();
+    String? attachmentPath;
 
     Future<void> launchSplitFromPayment(
       BuildContext sheetCtx, {
@@ -369,6 +589,13 @@ class DebtDetailScreen extends ConsumerWidget {
                     ],
                     const SizedBox(height: 10),
                   ],
+                  AttachmentPickerCard(
+                    attachmentPath: attachmentPath,
+                    caption: 'Bukti Pembayaran ${item.person.name}',
+                    onChanged: (path) =>
+                        setModalState(() => attachmentPath = path),
+                  ),
+                  const SizedBox(height: 10),
                   TextField(
                     controller: noteCtrl,
                     decoration: const InputDecoration(
@@ -397,6 +624,7 @@ class DebtDetailScreen extends ConsumerWidget {
                               categoryId: categoryId,
                               itemName: itemNameCtrl.text.trim(),
                               note: noteCtrl.text.trim(),
+                              attachmentPath: attachmentPath,
                             );
                         AppHaptics.medium(haptics);
                         if (ctx.mounted) Navigator.pop(ctx);
@@ -843,6 +1071,23 @@ class DebtDetailScreen extends ConsumerWidget {
                     SizedBox(
                       width: double.infinity,
                       child: OutlinedButton.icon(
+                        onPressed: () =>
+                            _showForgiveDebtSheet(context, ref, item),
+                        icon: const Icon(
+                          Icons.volunteer_activism_outlined,
+                          size: 18,
+                        ),
+                        label: Text(
+                          isTheyOwe
+                              ? 'Ikhlaskan / Anggap Lunas'
+                              : 'Anggap Lunas / Dibebaskan',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
                         onPressed: () => ref
                             .read(debtActionsProvider)
                             .shareBillingReminder(item),
@@ -884,12 +1129,21 @@ class DebtDetailScreen extends ConsumerWidget {
                         builder: (_) {
                           final detail = payments[i];
                           final p = detail.payment;
+                          final hasAttach =
+                              p.attachmentPath != null &&
+                              p.attachmentPath!.trim().isNotEmpty;
                           final subParts = <String>[
                             AppDateUtils.formatShortDate(
                               DateTime.fromMillisecondsSinceEpoch(p.paidAt)
                                   .toLocal(),
                             ),
-                            if (detail.walletName != null)
+                            if (detail.isForgiven)
+                              detail.forgivenTxCount > 0
+                                  ? (isTheyOwe
+                                        ? 'Diikhlaskan • Masuk Pengeluaran (dompet tetap)'
+                                        : 'Dibebaskan • Masuk Pemasukan (dompet tetap)')
+                                  : 'Diikhlaskan (tanpa ubah dompet)'
+                            else if (detail.walletName != null)
                               detail.pocketName != null
                                   ? '${detail.walletName} (${detail.pocketName})'
                                   : detail.walletName!
@@ -903,12 +1157,16 @@ class DebtDetailScreen extends ConsumerWidget {
                           ];
                           return ListTile(
                             leading: Icon(
-                              detail.affectsWallet
-                                  ? Icons.account_balance_wallet_rounded
-                                  : Icons.check_circle_outline_rounded,
-                              color: isTheyOwe
-                                  ? AppColors.income(context)
-                                  : AppColors.expense(context),
+                              detail.isForgiven
+                                  ? Icons.volunteer_activism_rounded
+                                  : (detail.affectsWallet
+                                        ? Icons.account_balance_wallet_rounded
+                                        : Icons.check_circle_outline_rounded),
+                              color: detail.isForgiven
+                                  ? cs.tertiary
+                                  : (isTheyOwe
+                                        ? AppColors.income(context)
+                                        : AppColors.expense(context)),
                             ),
                             title: AmountText(
                               amount: p.amount,
@@ -917,12 +1175,33 @@ class DebtDetailScreen extends ConsumerWidget {
                               style: tt.titleMedium,
                             ),
                             subtitle: Text(subParts.join(' • ')),
-                            trailing: IconButton(
-                              tooltip: 'Hapus pembayaran',
-                              icon: const Icon(Icons.delete_outline_rounded),
-                              onPressed: () => ref
-                                  .read(debtActionsProvider)
-                                  .deletePayment(p.id, debtId),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (hasAttach)
+                                  IconButton(
+                                    tooltip: 'Lihat foto bukti',
+                                    icon: Icon(
+                                      Icons.image_outlined,
+                                      color: cs.primary,
+                                    ),
+                                    onPressed: () => showAttachmentViewerDialog(
+                                      context,
+                                      path: p.attachmentPath!,
+                                      caption:
+                                          'Bukti Bayar ${item.person.name} (${CurrencyFormatter.format(p.amount)})',
+                                    ),
+                                  ),
+                                IconButton(
+                                  tooltip: 'Hapus pembayaran',
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                  ),
+                                  onPressed: () => ref
+                                      .read(debtActionsProvider)
+                                      .deletePayment(p.id, debtId),
+                                ),
+                              ],
                             ),
                           );
                         },

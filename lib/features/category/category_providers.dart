@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/db/db_provider.dart';
+import 'package:sakuin/core/utils/text_formatter.dart';
 
 final expenseCategoriesProvider = StreamProvider<List<Category>>((ref) {
   return ref.watch(appDatabaseProvider).watchCategories(type: 'expense');
@@ -31,10 +32,11 @@ class CategoryActions {
     required String icon,
     required int color,
   }) async {
+    final cleanName = TextFormatter.toSmartTitleCase(name);
     if (id != null) {
       await (_db.update(_db.categories)..where((c) => c.id.equals(id))).write(
         CategoriesCompanion(
-          name: Value(name.trim()),
+          name: Value(cleanName),
           type: Value(type),
           icon: Value(icon),
           color: Value(color),
@@ -50,7 +52,7 @@ class CategoryActions {
         .into(_db.categories)
         .insert(
           CategoriesCompanion.insert(
-            name: name.trim(),
+            name: cleanName,
             type: type,
             icon: icon,
             color: color,

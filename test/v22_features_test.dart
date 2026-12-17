@@ -522,7 +522,7 @@ void main() {
 
       final jsonV8 = await BackupService(db).buildJsonBackup();
       final previewV8 = BackupService(db).parseBackupJson(jsonV8);
-      expect(previewV8.schemaVersion, 8);
+      expect(previewV8.schemaVersion, BackupService.currentBackupVersion);
 
       // 1. Replace mode
       final dbReplace = _openMemoryDb();

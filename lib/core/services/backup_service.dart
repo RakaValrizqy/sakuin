@@ -38,7 +38,7 @@ class BackupPreview {
 class BackupService {
   BackupService(this._db);
 
-  static const int currentBackupVersion = 8;
+  static const int currentBackupVersion = 9;
   final AppDatabase _db;
 
   static Map<String, dynamic> _withDefaults(
@@ -623,6 +623,7 @@ class BackupService {
                     dp.pocketId == null ? null : pocketIdMap[dp.pocketId],
                   ),
                   note: Value(dp.note),
+                  attachmentPath: Value(dp.attachmentPath),
                 ),
               );
         }
@@ -742,8 +743,9 @@ class BackupService {
               );
         }
       }
-      // Pastikan seluruh pos dari backup lama (v2-v5) maupun v6 terkonsolidasi rapi sebagai Pos Global
+      // Pastikan seluruh pos dari backup lama (v2-v5) maupun v6+ terkonsolidasi rapi sebagai Pos Global
       await _db.consolidatePocketsToGlobal();
+      await _db.normalizeAllExistingNamesToTitleCase();
     });
   }
 }

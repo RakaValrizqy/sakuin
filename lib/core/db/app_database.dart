@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sakuin/core/constants/default_categories.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
+import 'package:sakuin/core/utils/text_formatter.dart';
 
 part 'app_database.g.dart';
 
@@ -234,6 +235,7 @@ class DebtPayments extends Table {
   IntColumn get pocketId =>
       integer().nullable().references(WalletPockets, #id)();
   TextColumn get note => text().withDefault(const Constant(''))();
+  TextColumn get attachmentPath => text().nullable()();
 }
 
 class Budgets extends Table {
@@ -445,15 +447,21 @@ class DebtPaymentDetail {
     this.walletName,
     this.pocketName,
     this.linkedTxCount = 0,
+    this.forgivenTxCount = 0,
   });
 
   final DebtPayment payment;
   final String? walletName;
   final String? pocketName;
   final int linkedTxCount;
+  final int forgivenTxCount;
 
   bool get recordedAsTransaction => linkedTxCount > 0;
-  bool get affectsWallet => payment.walletId != null || linkedTxCount > 0;
+  bool get isForgiven =>
+      forgivenTxCount > 0 ||
+      payment.note.trim().toLowerCase().startsWith('diikhlaskan');
+  bool get affectsWallet =>
+      !isForgiven && (payment.walletId != null || linkedTxCount > 0);
 }
 
 class UnallocatedAuditEvent {
@@ -611,6 +619,20 @@ class SplitComponentInput {
   final int? categoryId;
   final int? pocketId;
   final String note;
+}
+
+class BatchSettleDebtItemInput {
+  const BatchSettleDebtItemInput({
+    required this.debtId,
+    required this.amount,
+    this.categoryId,
+    this.itemName,
+  });
+
+  final int debtId;
+  final int amount;
+  final int? categoryId;
+  final String? itemName;
 }
 
 class TemplateItemInput {
@@ -788,7 +810,7 @@ class AppDatabase extends _$AppDatabase {
   /// dan tambahkan langkah migrasi non-destruktif di [migration.onUpgrade]
   /// agar update APK tanpa uninstall tetap mempertahankan seluruh data pengguna.
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -944,6 +966,11 @@ class AppDatabase extends _$AppDatabase {
         await customStatement(
           'CREATE INDEX IF NOT EXISTS idx_template_items_tpl_id ON transaction_template_items (template_id)',
         );
+      }
+      if (from < 9) {
+        // Migrasi v8 -> v9: Lampiran foto bukti pembayaran hutang & penyeragaman Title Case nama lama
+        await m.addColumn(debtPayments, debtPayments.attachmentPath);
+        await normalizeAllExistingNamesToTitleCase();
       }
     },
     beforeOpen: (details) async {
@@ -1559,14 +1586,8 @@ FROM wallet_pockets p
     final safeQty = quantity < 1 ? 1 : quantity;
     final effectiveUnitPrice =
         unitPrice ?? (safeQty > 1 ? (amount ~/ safeQty) : null);
-    final trimmedItem = itemName?.trim();
-    final cleanItem = (trimmedItem == null || trimmedItem.isEmpty)
-        ? null
-        : trimmedItem;
-    final trimmedMerchant = merchantName?.trim();
-    final cleanMerchant = (trimmedMerchant == null || trimmedMerchant.isEmpty)
-        ? null
-        : trimmedMerchant;
+    final cleanItem = TextFormatter.toSmartTitleCaseOrNull(itemName);
+    final cleanMerchant = TextFormatter.toSmartTitleCaseOrNull(merchantName);
     final trimmedAttachment = attachmentPath?.trim();
     final cleanAttachment =
         (trimmedAttachment == null || trimmedAttachment.isEmpty)
@@ -1630,6 +1651,28 @@ FROM wallet_pockets p
                 dayKey: Value(dayKey),
               ),
             );
+          }
+        } else if (linkedRef != null && linkedRef.startsWith('debt_forgive:')) {
+          final payId = int.tryParse(
+            linkedRef.substring('debt_forgive:'.length),
+          );
+          if (payId != null) {
+            final payRow = await (select(
+              debtPayments,
+            )..where((dp) => dp.id.equals(payId))).getSingleOrNull();
+            if (payRow != null) {
+              await (update(
+                debtPayments,
+              )..where((dp) => dp.id.equals(payId))).write(
+                DebtPaymentsCompanion(
+                  amount: Value(amount),
+                  walletId: Value(walletId),
+                  pocketId: Value(pocketId),
+                  paidAt: Value(occurredMillis),
+                ),
+              );
+              await _recalculateDebtStatus(payRow.debtId);
+            }
           }
         }
         txId = existingId;
@@ -1714,10 +1757,7 @@ FROM wallet_pockets p
     final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
     final occurredMillis = occurredAt.toUtc().millisecondsSinceEpoch;
     final dayKey = AppDateUtils.toDayKey(occurredAt);
-    final trimmedMerchant = merchantName?.trim();
-    String? cleanMerchant = (trimmedMerchant == null || trimmedMerchant.isEmpty)
-        ? null
-        : trimmedMerchant;
+    String? cleanMerchant = TextFormatter.toSmartTitleCaseOrNull(merchantName);
     final trimmedAttachment = attachmentPath?.trim();
     String? preservedAttachment =
         (trimmedAttachment == null || trimmedAttachment.isEmpty)
@@ -1775,7 +1815,7 @@ FROM wallet_pockets p
       for (var i = 0; i < components.length; i++) {
         final comp = components[i];
         totalAmount += comp.amount;
-        final cleanName = comp.itemName.trim();
+        final cleanName = TextFormatter.toSmartTitleCase(comp.itemName);
         final safeQty = comp.quantity < 1 ? 1 : comp.quantity;
         final effectiveUnit =
             comp.unitPrice ?? (safeQty > 1 ? (comp.amount ~/ safeQty) : null);
@@ -1821,9 +1861,7 @@ FROM wallet_pockets p
         await upsertMerchantMemory(
           displayMerchant: resolvedMerchant,
           type: type,
-          itemName: first.itemName.trim().isEmpty
-              ? null
-              : first.itemName.trim(),
+          itemName: TextFormatter.toSmartTitleCaseOrNull(first.itemName),
           amount: totalAmount,
           categoryId: first.categoryId,
           walletId: walletId,
@@ -1883,7 +1921,9 @@ FROM wallet_pockets p
         sender: sender,
         subject: subject,
         bankName: bankName,
-        merchantName: merchantName,
+        merchantName: TextFormatter.toSmartTitleCase(merchantName).isEmpty
+            ? merchantName.trim()
+            : TextFormatter.toSmartTitleCase(merchantName),
         amount: amount,
         occurredAt: occurredAt.toUtc().millisecondsSinceEpoch,
         suggestedWalletId: Value(suggestedWalletId),
@@ -1937,6 +1977,7 @@ FROM wallet_pockets p
         transactions,
       )..where((t) => t.id.isIn(ids))).get();
       final affectedFundIds = <int>{};
+      final affectedDebtIds = <int>{};
       for (final tx in rows) {
         final ref = tx.externalRef;
         if (ref != null && ref.startsWith('trust_claim:')) {
@@ -1952,9 +1993,25 @@ FROM wallet_pockets p
               )..where((te) => te.id.equals(entryId))).go();
             }
           }
+        } else if (ref != null && ref.startsWith('debt_forgive:')) {
+          final payId = int.tryParse(ref.substring('debt_forgive:'.length));
+          if (payId != null) {
+            final pay = await (select(
+              debtPayments,
+            )..where((dp) => dp.id.equals(payId))).getSingleOrNull();
+            if (pay != null) {
+              affectedDebtIds.add(pay.debtId);
+              await (delete(
+                debtPayments,
+              )..where((dp) => dp.id.equals(payId))).go();
+            }
+          }
         }
       }
       await (delete(transactions)..where((t) => t.id.isIn(ids))).go();
+      for (final debtId in affectedDebtIds) {
+        await _recalculateDebtStatus(debtId);
+      }
       for (final fundId in affectedFundIds) {
         final summary = await getTrustFundWithSummary(fundId);
         if (summary != null &&
@@ -2284,6 +2341,10 @@ FROM wallet_pockets p
     for (final row in txRows) {
       final detail = _mapTransactionDetailRow(row);
       final tx = detail.transaction;
+      if (tx.externalRef != null &&
+          tx.externalRef!.startsWith('debt_forgive:')) {
+        continue;
+      }
       var wDelta = 0;
       var pDelta = 0;
 
@@ -2453,6 +2514,10 @@ FROM wallet_pockets p
       FROM debt_payments dp
       INNER JOIN debts d ON d.id = dp.debt_id
       INNER JOIN people p ON p.id = d.person_id
+      WHERE NOT EXISTS (
+        SELECT 1 FROM transactions tfx
+        WHERE tfx.external_ref = ('debt_forgive:' || dp.id)
+      )
       ORDER BY dp.paid_at ASC
     ''').get();
     for (final r in payRows) {
@@ -2618,10 +2683,11 @@ FROM wallet_pockets p
     for (final row in txRows) {
       final detail = _mapTransactionDetailRow(row);
       final tx = detail.transaction;
-      // Klaim sisa dana titipan hanya memindahkan kepemilikan (saldo fisik bank tetap),
-      // sehingga pasangan (+income & -claim) dilewati agar mutasi cocok 1:1 dengan bank.
+      // Klaim sisa dana titipan & ikhlaskan hutang/piutang hanya memindahkan status akuntansi
+      // (saldo fisik dompet tetap netral = 0), sehingga dilewati agar mutasi cocok 1:1 dengan bank.
       if (tx.externalRef != null &&
-          tx.externalRef!.startsWith('trust_claim:')) {
+          (tx.externalRef!.startsWith('trust_claim:') ||
+              tx.externalRef!.startsWith('debt_forgive:'))) {
         continue;
       }
       if (tx.type == 'expense' && tx.walletId == walletId) {
@@ -2759,6 +2825,10 @@ FROM wallet_pockets p
       INNER JOIN people p ON p.id = d.person_id
       LEFT JOIN wallet_pockets pk ON pk.id = dp.pocket_id
       WHERE dp.wallet_id = ?
+        AND NOT EXISTS (
+          SELECT 1 FROM transactions tfx
+          WHERE tfx.external_ref = ('debt_forgive:' || dp.id)
+        )
       ORDER BY dp.paid_at ASC
       ''',
       variables: [Variable.withInt(walletId)],
@@ -2932,10 +3002,10 @@ FROM wallet_pockets p
   }) async {
     final normalized = normalizeItemName(displayName);
     if (normalized.isEmpty) return;
-    final cleanMerchant = merchantName?.trim();
-    final effectiveMerchant = (cleanMerchant == null || cleanMerchant.isEmpty)
-        ? null
-        : cleanMerchant;
+    final formattedDisplay = TextFormatter.toSmartTitleCase(displayName);
+    final effectiveMerchant = TextFormatter.toSmartTitleCaseOrNull(
+      merchantName,
+    );
     final effectiveUnitPrice = unitPrice ?? amount;
     final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
 
@@ -2946,7 +3016,7 @@ FROM wallet_pockets p
     if (existing != null) {
       await (update(itemMemory)..where((m) => m.id.equals(existing.id))).write(
         ItemMemoryCompanion(
-          displayName: Value(displayName.trim()),
+          displayName: Value(formattedDisplay),
           type: Value(type),
           lastAmount: Value(amount),
           lastUnitPrice: Value(effectiveUnitPrice),
@@ -2966,7 +3036,7 @@ FROM wallet_pockets p
       await into(itemMemory).insert(
         ItemMemoryCompanion.insert(
           nameNormalized: normalized,
-          displayName: displayName.trim(),
+          displayName: formattedDisplay,
           type: type,
           lastAmount: amount,
           lastUnitPrice: Value(effectiveUnitPrice),
@@ -2995,10 +3065,8 @@ FROM wallet_pockets p
   }) async {
     final normalized = normalizeItemName(displayMerchant);
     if (normalized.isEmpty) return;
-    final cleanItem = itemName?.trim();
-    final effectiveItem = (cleanItem == null || cleanItem.isEmpty)
-        ? null
-        : cleanItem;
+    final formattedMerchant = TextFormatter.toSmartTitleCase(displayMerchant);
+    final effectiveItem = TextFormatter.toSmartTitleCaseOrNull(itemName);
     final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
 
     final existing = await (select(
@@ -3010,7 +3078,7 @@ FROM wallet_pockets p
         merchantMemory,
       )..where((m) => m.id.equals(existing.id))).write(
         MerchantMemoryCompanion(
-          displayMerchant: Value(displayMerchant.trim()),
+          displayMerchant: Value(formattedMerchant),
           type: Value(type),
           lastItemName: effectiveItem != null
               ? Value(effectiveItem)
@@ -3028,7 +3096,7 @@ FROM wallet_pockets p
       await into(merchantMemory).insert(
         MerchantMemoryCompanion.insert(
           merchantNormalized: normalized,
-          displayMerchant: displayMerchant.trim(),
+          displayMerchant: formattedMerchant,
           type: Value(type),
           lastItemName: Value(effectiveItem),
           lastAmount: amount,
@@ -3497,6 +3565,7 @@ FROM wallet_pockets p
         dp.wallet_id AS dp_wallet_id,
         dp.pocket_id AS dp_pocket_id,
         dp.note AS dp_note,
+        dp.attachment_path AS dp_attachment_path,
         COALESCE(
           w.name,
           (SELECT w2.name FROM transactions t
@@ -3512,7 +3581,9 @@ FROM wallet_pockets p
            ORDER BY t.id ASC LIMIT 1)
         ) AS pk_name,
         (SELECT COUNT(*) FROM transactions t
-         WHERE t.external_ref = ('debt_payment:' || dp.id)) AS linked_tx_cnt
+         WHERE t.external_ref = ('debt_payment:' || dp.id)) AS linked_tx_cnt,
+        (SELECT COUNT(*) FROM transactions t
+         WHERE t.external_ref = ('debt_forgive:' || dp.id)) AS forgiven_tx_cnt
       FROM debt_payments dp
       LEFT JOIN wallets w ON w.id = dp.wallet_id
       LEFT JOIN wallet_pockets pk ON pk.id = dp.pocket_id
@@ -3533,10 +3604,12 @@ FROM wallet_pockets p
                 walletId: r.readNullable<int>('dp_wallet_id'),
                 pocketId: r.readNullable<int>('dp_pocket_id'),
                 note: r.read<String>('dp_note'),
+                attachmentPath: r.readNullable<String>('dp_attachment_path'),
               ),
               walletName: r.readNullable<String>('w_name'),
               pocketName: r.readNullable<String>('pk_name'),
               linkedTxCount: r.read<int>('linked_tx_cnt'),
+              forgivenTxCount: r.read<int>('forgiven_tx_cnt'),
             ),
           )
           .toList(),
@@ -3551,7 +3624,12 @@ FROM wallet_pockets p
     int? walletId,
     int? pocketId,
     String note = '',
+    String? attachmentPath,
   }) async {
+    final trimmedAttach = attachmentPath?.trim();
+    final cleanAttach = (trimmedAttach == null || trimmedAttach.isEmpty)
+        ? null
+        : trimmedAttach;
     return transaction(() async {
       final paymentId = await into(debtPayments).insert(
         DebtPaymentsCompanion.insert(
@@ -3561,6 +3639,7 @@ FROM wallet_pockets p
           walletId: Value(walletId),
           pocketId: Value(walletId == null ? null : pocketId),
           note: Value(note.trim()),
+          attachmentPath: Value(cleanAttach),
         ),
       );
       await _recalculateDebtStatus(debtId);
@@ -3582,7 +3661,12 @@ FROM wallet_pockets p
     required String itemName,
     String? merchantName,
     String note = '',
+    String? attachmentPath,
   }) async {
+    final trimmedAttach = attachmentPath?.trim();
+    final cleanAttach = (trimmedAttach == null || trimmedAttach.isEmpty)
+        ? null
+        : trimmedAttach;
     return transaction(() async {
       final paymentId = await into(debtPayments).insert(
         DebtPaymentsCompanion.insert(
@@ -3592,6 +3676,7 @@ FROM wallet_pockets p
           walletId: const Value(null),
           pocketId: const Value(null),
           note: Value(note.trim()),
+          attachmentPath: Value(cleanAttach),
         ),
       );
       await saveTransactionWithMemory(
@@ -3601,17 +3686,432 @@ FROM wallet_pockets p
         pocketId: pocketId,
         categoryId: categoryId,
         itemName: itemName.trim().isEmpty
-            ? 'Pelunasan hutang'
-            : itemName.trim(),
-        merchantName: merchantName,
+            ? 'Pelunasan Hutang'
+            : TextFormatter.toSmartTitleCase(itemName),
+        merchantName: TextFormatter.toSmartTitleCaseOrNull(merchantName),
         note: note.trim(),
         externalRef: 'debt_payment:$paymentId',
+        attachmentPath: cleanAttach,
         occurredAt: paidAt,
         updateItemMemory: false,
       );
       await _recalculateDebtStatus(debtId);
       return paymentId;
     });
+  }
+
+  /// Ikhlaskan / Anggap Lunas sebuah hutang atau piutang secara atomik:
+  /// - Untuk Piutang (`they_owe`) dengan [recordInReport] = true (default Opsi 1):
+  ///   mencatat Pengeluaran (mis. kategori Hadiah/Sedekah) di Laporan Pengeluaran
+  ///   sambil menjaga saldo fisik dompet & pos budget TETAP NETRAL (0 perubahan):
+  ///   `debt_payments` (+amount) + `transactions(expense)` (-amount) = 0!
+  /// - Untuk Hutang Saya (`i_owe`) dengan [recordInReport] = false (default):
+  ///   menutup sisa hutang sebagai lunas tanpa mengubah dompet maupun laporan.
+  ///   Jika [recordInReport] = true: mencatat Pemasukan (mis. Hadiah) dengan pasangan netral.
+  Future<({int paymentId, int? transactionId})> forgiveDebt({
+    required int debtId,
+    int? amount,
+    required DateTime occurredAt,
+    required bool recordInReport,
+    int? categoryId,
+    int? fallbackWalletId,
+    String note = '',
+  }) async {
+    return transaction(() async {
+      final debt = await (select(
+        debts,
+      )..where((d) => d.id.equals(debtId))).getSingleOrNull();
+      if (debt == null) {
+        throw StateError('Catatan hutang/piutang tidak ditemukan');
+      }
+      final person = await (select(
+        people,
+      )..where((p) => p.id.equals(debt.personId))).getSingle();
+      final paidRow = await customSelect(
+        'SELECT COALESCE(SUM(amount), 0) AS paid FROM debt_payments WHERE debt_id = ?',
+        variables: [Variable.withInt(debtId)],
+      ).getSingle();
+      final remaining = (debt.principal - paidRow.read<int>('paid')).clamp(
+        0,
+        1 << 60,
+      );
+      final effectiveAmount = amount ?? remaining;
+      if (effectiveAmount <= 0) {
+        throw ArgumentError('Nominal yang diikhlaskan harus > 0');
+      }
+
+      final cleanNote = note.trim().isEmpty
+          ? (debt.direction == 'they_owe'
+                ? 'Diikhlaskan (piutang dianggap lunas)'
+                : 'Dianggap lunas / dibebaskan')
+          : (note.trim().toLowerCase().startsWith('diikhlaskan')
+                ? note.trim()
+                : 'Diikhlaskan: ${note.trim()}');
+
+      if (!recordInReport) {
+        final paymentId = await into(debtPayments).insert(
+          DebtPaymentsCompanion.insert(
+            debtId: debtId,
+            amount: effectiveAmount,
+            paidAt: occurredAt.toUtc().millisecondsSinceEpoch,
+            walletId: const Value(null),
+            pocketId: const Value(null),
+            note: Value(cleanNote),
+          ),
+        );
+        await _recalculateDebtStatus(debtId);
+        return (paymentId: paymentId, transactionId: null);
+      }
+
+      // Cari dompet referensi agar pasangan (+dp & -tx atau -dp & +tx) netral 0 pada dompet & pos.
+      int? refWalletId = debt.walletId ?? fallbackWalletId;
+      if (refWalletId == null) {
+        final firstW =
+            await (select(wallets)
+                  ..where((w) => w.isArchived.equals(false))
+                  ..orderBy([(w) => OrderingTerm.asc(w.sortOrder)])
+                  ..limit(1))
+                .getSingleOrNull();
+        refWalletId = firstW?.id;
+      }
+      if (refWalletId == null) {
+        // Tidak ada dompet sama sekali: jatuh ke tutup tanpa transaksi.
+        final paymentId = await into(debtPayments).insert(
+          DebtPaymentsCompanion.insert(
+            debtId: debtId,
+            amount: effectiveAmount,
+            paidAt: occurredAt.toUtc().millisecondsSinceEpoch,
+            walletId: const Value(null),
+            pocketId: const Value(null),
+            note: Value(cleanNote),
+          ),
+        );
+        await _recalculateDebtStatus(debtId);
+        return (paymentId: paymentId, transactionId: null);
+      }
+
+      final refPocketId = debt.pocketId;
+      final paymentId = await into(debtPayments).insert(
+        DebtPaymentsCompanion.insert(
+          debtId: debtId,
+          amount: effectiveAmount,
+          paidAt: occurredAt.toUtc().millisecondsSinceEpoch,
+          walletId: Value(refWalletId),
+          pocketId: Value(refPocketId),
+          note: Value(cleanNote),
+        ),
+      );
+
+      final isTheyOwe = debt.direction == 'they_owe';
+      final txType = isTheyOwe ? 'expense' : 'income';
+      final defaultLabel = isTheyOwe
+          ? 'Piutang Diikhlaskan (${person.name})'
+          : 'Hutang Dibebaskan (${person.name})';
+
+      final txId = await saveTransactionWithMemory(
+        type: txType,
+        amount: effectiveAmount,
+        walletId: refWalletId,
+        pocketId: refPocketId,
+        categoryId: categoryId,
+        itemName: debt.note.trim().isNotEmpty
+            ? TextFormatter.toSmartTitleCase(
+                '${isTheyOwe ? 'Ikhlaskan' : 'Bebas Hutang'} ${debt.note.trim()}',
+              )
+            : defaultLabel,
+        merchantName: person.name,
+        note: cleanNote,
+        externalRef: 'debt_forgive:$paymentId',
+        occurredAt: occurredAt,
+        updateItemMemory: false,
+      );
+
+      await _recalculateDebtStatus(debtId);
+      return (paymentId: paymentId, transactionId: txId);
+    });
+  }
+
+  /// Lunasi beberapa catatan hutang/piutang sekaligus dalam 1 transaksi atomik
+  /// dengan 1 bukti lampiran foto yang sama (`attachmentPath`):
+  /// - Untuk `i_owe` dengan [recordAsExpense] = true (Opsi B):
+  ///   setiap item dicatat sebagai baris Pengeluaran dalam 1 grup (`splitGroupId`)
+  ///   dengan `itemName` & `categoryId` masing-masing dan foto bukti yang sama,
+  ///   sementara `debt_payments.wallet_id = null` sehingga saldo dompet hanya terpotong SEKALI!
+  /// - Untuk `they_owe` (atau `i_owe` tanpa catat pengeluaran):
+  ///   mencatat `debt_payments` untuk tiap item terpilih dengan dompet, pos, dan foto bukti yang sama.
+  Future<({List<int> paymentIds, String? splitGroupId})> batchSettleDebts({
+    required List<BatchSettleDebtItemInput> items,
+    required DateTime paidAt,
+    required int? walletId,
+    int? pocketId,
+    bool recordAsExpense = true,
+    int? defaultCategoryId,
+    String note = '',
+    String? attachmentPath,
+  }) async {
+    if (items.isEmpty) {
+      throw ArgumentError('Pilih minimal 1 hutang untuk dilunasi');
+    }
+    final trimmedAttach = attachmentPath?.trim();
+    final cleanAttach = (trimmedAttach == null || trimmedAttach.isEmpty)
+        ? null
+        : trimmedAttach;
+    final batchGroupId = 'debt_batch_${DateTime.now().microsecondsSinceEpoch}';
+
+    return transaction(() async {
+      final paymentIds = <int>[];
+      var createdExpenseGroup = false;
+      final paidMillis = paidAt.toUtc().millisecondsSinceEpoch;
+      final dayKey = AppDateUtils.toDayKey(paidAt);
+      final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
+
+      for (var i = 0; i < items.length; i++) {
+        final input = items[i];
+        if (input.amount <= 0) continue;
+        final debt = await (select(
+          debts,
+        )..where((d) => d.id.equals(input.debtId))).getSingleOrNull();
+        if (debt == null) continue;
+        final person = await (select(
+          people,
+        )..where((p) => p.id.equals(debt.personId))).getSingle();
+
+        final asExpense =
+            recordAsExpense && debt.direction == 'i_owe' && walletId != null;
+
+        if (asExpense) {
+          final payId = await into(debtPayments).insert(
+            DebtPaymentsCompanion.insert(
+              debtId: debt.id,
+              amount: input.amount,
+              paidAt: paidMillis,
+              walletId: const Value(null),
+              pocketId: const Value(null),
+              note: Value(
+                note.trim().isEmpty ? 'Pelunasan gabungan' : note.trim(),
+              ),
+              attachmentPath: Value(cleanAttach),
+            ),
+          );
+          final rawItem = (input.itemName?.trim().isNotEmpty ?? false)
+              ? input.itemName!.trim()
+              : (debt.note.trim().isNotEmpty
+                    ? debt.note.trim()
+                    : 'Pelunasan Hutang ke ${person.name}');
+          await into(transactions).insert(
+            TransactionsCompanion.insert(
+              type: 'expense',
+              amount: input.amount,
+              categoryId: Value(input.categoryId ?? defaultCategoryId),
+              walletId: walletId,
+              pocketId: Value(pocketId),
+              note: Value(note.trim()),
+              itemName: Value(TextFormatter.toSmartTitleCase(rawItem)),
+              merchantName: Value(TextFormatter.toSmartTitleCase(person.name)),
+              splitGroupId: Value(items.length > 1 ? batchGroupId : null),
+              externalRef: Value('debt_payment:$payId'),
+              attachmentPath: Value(cleanAttach),
+              occurredAt: paidMillis,
+              dayKey: dayKey,
+              createdAt: nowMillis + i,
+              updatedAt: nowMillis + i,
+            ),
+          );
+          createdExpenseGroup = items.length > 1;
+          paymentIds.add(payId);
+        } else {
+          final payId = await into(debtPayments).insert(
+            DebtPaymentsCompanion.insert(
+              debtId: debt.id,
+              amount: input.amount,
+              paidAt: paidMillis,
+              walletId: Value(walletId),
+              pocketId: Value(walletId == null ? null : pocketId),
+              note: Value(
+                note.trim().isEmpty ? 'Pelunasan gabungan' : note.trim(),
+              ),
+              attachmentPath: Value(cleanAttach),
+            ),
+          );
+          paymentIds.add(payId);
+        }
+
+        await _recalculateDebtStatus(debt.id);
+      }
+
+      return (
+        paymentIds: paymentIds,
+        splitGroupId: createdExpenseGroup ? batchGroupId : null,
+      );
+    });
+  }
+
+  /// Seragamkan seluruh nama/judul/merchant/orang lama di database ke Smart Title Case
+  /// (tanpa mengubah kolom catatan/`note`). Aman dijalankan berulang (idempoten).
+  Future<int> normalizeAllExistingNamesToTitleCase() async {
+    var updatedCount = 0;
+
+    // 1. Transactions: item_name & merchant_name (note TIDAK diubah)
+    final allTx = await select(transactions).get();
+    for (final tx in allTx) {
+      final newItem = TextFormatter.toSmartTitleCaseOrNull(tx.itemName);
+      final newMerchant = TextFormatter.toSmartTitleCaseOrNull(tx.merchantName);
+      if (newItem != tx.itemName || newMerchant != tx.merchantName) {
+        await (update(transactions)..where((t) => t.id.equals(tx.id))).write(
+          TransactionsCompanion(
+            itemName: Value(newItem),
+            merchantName: Value(newMerchant),
+          ),
+        );
+        updatedCount++;
+      }
+    }
+
+    // 2. ItemMemory: display_name & last_merchant_name (last_note TIDAK diubah)
+    final allItems = await select(itemMemory).get();
+    for (final im in allItems) {
+      final newDisplay = TextFormatter.toSmartTitleCase(im.displayName);
+      final newMerchant = TextFormatter.toSmartTitleCaseOrNull(
+        im.lastMerchantName,
+      );
+      if ((newDisplay.isNotEmpty && newDisplay != im.displayName) ||
+          newMerchant != im.lastMerchantName) {
+        await (update(itemMemory)..where((m) => m.id.equals(im.id))).write(
+          ItemMemoryCompanion(
+            displayName: Value(
+              newDisplay.isEmpty ? im.displayName : newDisplay,
+            ),
+            lastMerchantName: Value(newMerchant),
+          ),
+        );
+        updatedCount++;
+      }
+    }
+
+    // 3. MerchantMemory: display_merchant & last_item_name (last_note TIDAK diubah)
+    final allMerchants = await select(merchantMemory).get();
+    for (final mm in allMerchants) {
+      final newDisplay = TextFormatter.toSmartTitleCase(mm.displayMerchant);
+      final newItem = TextFormatter.toSmartTitleCaseOrNull(mm.lastItemName);
+      if ((newDisplay.isNotEmpty && newDisplay != mm.displayMerchant) ||
+          newItem != mm.lastItemName) {
+        await (update(merchantMemory)..where((m) => m.id.equals(mm.id))).write(
+          MerchantMemoryCompanion(
+            displayMerchant: Value(
+              newDisplay.isEmpty ? mm.displayMerchant : newDisplay,
+            ),
+            lastItemName: Value(newItem),
+          ),
+        );
+        updatedCount++;
+      }
+    }
+
+    // 4. People: name (note TIDAK diubah)
+    final allPeople = await select(people).get();
+    for (final p in allPeople) {
+      final newName = TextFormatter.toSmartTitleCase(p.name);
+      if (newName.isNotEmpty && newName != p.name) {
+        await (update(people)..where((row) => row.id.equals(p.id))).write(
+          PeopleCompanion(name: Value(newName)),
+        );
+        updatedCount++;
+      }
+    }
+
+    // 5. TrustFunds: title & owner_name (note TIDAK diubah)
+    final allFunds = await select(trustFunds).get();
+    for (final f in allFunds) {
+      final newTitle = TextFormatter.toSmartTitleCase(f.title);
+      final newOwner = TextFormatter.toSmartTitleCase(f.ownerName);
+      if ((newTitle.isNotEmpty && newTitle != f.title) ||
+          (newOwner.isNotEmpty && newOwner != f.ownerName)) {
+        await (update(trustFunds)..where((row) => row.id.equals(f.id))).write(
+          TrustFundsCompanion(
+            title: Value(newTitle.isEmpty ? f.title : newTitle),
+            ownerName: Value(newOwner.isEmpty ? f.ownerName : newOwner),
+          ),
+        );
+        updatedCount++;
+      }
+    }
+
+    // 6. TrustEntries: title & merchant_name (note TIDAK diubah)
+    final allTrustEntries = await select(trustEntries).get();
+    for (final te in allTrustEntries) {
+      final newTitle = TextFormatter.toSmartTitleCase(te.title);
+      final newMerchant = TextFormatter.toSmartTitleCaseOrNull(te.merchantName);
+      if ((newTitle.isNotEmpty && newTitle != te.title) ||
+          newMerchant != te.merchantName) {
+        await (update(
+          trustEntries,
+        )..where((row) => row.id.equals(te.id))).write(
+          TrustEntriesCompanion(
+            title: Value(newTitle.isEmpty ? te.title : newTitle),
+            merchantName: Value(newMerchant),
+          ),
+        );
+        updatedCount++;
+      }
+    }
+
+    // 7. TransactionTemplates & Items: name, merchant_name, item_name (note TIDAK diubah)
+    final allTpls = await select(transactionTemplates).get();
+    for (final tpl in allTpls) {
+      final newName = TextFormatter.toSmartTitleCase(tpl.name);
+      final newMerchant = TextFormatter.toSmartTitleCaseOrNull(
+        tpl.merchantName,
+      );
+      if ((newName.isNotEmpty && newName != tpl.name) ||
+          newMerchant != tpl.merchantName) {
+        await (update(
+          transactionTemplates,
+        )..where((row) => row.id.equals(tpl.id))).write(
+          TransactionTemplatesCompanion(
+            name: Value(newName.isEmpty ? tpl.name : newName),
+            merchantName: Value(newMerchant),
+          ),
+        );
+        updatedCount++;
+      }
+    }
+    final allTplItems = await select(transactionTemplateItems).get();
+    for (final ti in allTplItems) {
+      final newName = TextFormatter.toSmartTitleCase(ti.itemName);
+      if (newName.isNotEmpty && newName != ti.itemName) {
+        await (update(transactionTemplateItems)
+              ..where((row) => row.id.equals(ti.id)))
+            .write(TransactionTemplateItemsCompanion(itemName: Value(newName)));
+        updatedCount++;
+      }
+    }
+
+    // 8. RecurringRules: title (note TIDAK diubah)
+    final allRecurring = await select(recurringRules).get();
+    for (final r in allRecurring) {
+      final newTitle = TextFormatter.toSmartTitleCase(r.title);
+      if (newTitle.isNotEmpty && newTitle != r.title) {
+        await (update(recurringRules)..where((row) => row.id.equals(r.id)))
+            .write(RecurringRulesCompanion(title: Value(newTitle)));
+        updatedCount++;
+      }
+    }
+
+    // 9. ImportedQrisDrafts: merchant_name
+    final allDrafts = await select(importedQrisDrafts).get();
+    for (final d in allDrafts) {
+      final newMerchant = TextFormatter.toSmartTitleCase(d.merchantName);
+      if (newMerchant.isNotEmpty && newMerchant != d.merchantName) {
+        await (update(
+          importedQrisDrafts,
+        )..where((row) => row.id.equals(d.id))).write(
+          ImportedQrisDraftsCompanion(merchantName: Value(newMerchant)),
+        );
+        updatedCount++;
+      }
+    }
+
+    return updatedCount;
   }
 
   /// Ubah `external_ref` transaksi (mis. menautkan hasil breakdown/pecah item ke ID cicilan hutang).
@@ -3632,9 +4132,13 @@ FROM wallet_pockets p
 
   Future<void> deleteDebtPayment(int paymentId, int debtId) async {
     await transaction(() async {
-      await (delete(
-        transactions,
-      )..where((t) => t.externalRef.equals('debt_payment:$paymentId'))).go();
+      await (delete(transactions)..where(
+            (t) => t.externalRef.isIn([
+              'debt_payment:$paymentId',
+              'debt_forgive:$paymentId',
+            ]),
+          ))
+          .go();
       await (delete(debtPayments)..where((dp) => dp.id.equals(paymentId))).go();
       await _recalculateDebtStatus(debtId);
     });
@@ -3647,7 +4151,10 @@ FROM wallet_pockets p
       )..where((dp) => dp.debtId.equals(debtId))).get();
       final refs = <String>[
         'debt_breakdown:$debtId',
-        for (final p in pays) 'debt_payment:${p.id}',
+        for (final p in pays) ...[
+          'debt_payment:${p.id}',
+          'debt_forgive:${p.id}',
+        ],
       ];
       await (delete(transactions)..where((t) => t.externalRef.isIn(refs))).go();
       // Jika piutang berasal dari konversi nombok Dana Titipan, hapus juga entri convert_debt terkait
@@ -3701,7 +4208,7 @@ FROM wallet_pockets p
   }
 
   Future<Person> findOrCreatePerson(String name, {String? phone}) async {
-    final trimmed = name.trim();
+    final trimmed = TextFormatter.toSmartTitleCase(name);
     final existing = await customSelect(
       'SELECT * FROM people WHERE LOWER(name) = LOWER(?) LIMIT 1',
       variables: [Variable.withString(trimmed)],
@@ -3901,8 +4408,8 @@ FROM trust_funds tf
     int? initialWalletId,
     DateTime? occurredAt,
   }) async {
-    final cleanTitle = title.trim();
-    final cleanOwner = ownerName.trim();
+    final cleanTitle = TextFormatter.toSmartTitleCase(title);
+    final cleanOwner = TextFormatter.toSmartTitleCase(ownerName);
     if (cleanTitle.isEmpty || cleanOwner.isEmpty) {
       throw ArgumentError('Judul dan nama pemilik dana titipan wajib diisi');
     }
@@ -3979,7 +4486,7 @@ FROM trust_funds tf
       throw ArgumentError('entryType tidak valid untuk addTrustEntry');
     }
     final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
-    final cleanMerchant = merchantName?.trim();
+    final cleanMerchant = TextFormatter.toSmartTitleCaseOrNull(merchantName);
     final safeQty = quantity < 1 ? 1 : quantity;
     final effectiveUnit =
         unitPrice ?? (safeQty > 1 ? (amount ~/ safeQty) : null);
@@ -3997,16 +4504,12 @@ FROM trust_funds tf
           walletId: Value(walletId),
           title: title.trim().isEmpty
               ? (entryType == 'deposit'
-                    ? 'Tambah dana titipan'
+                    ? 'Tambah Dana Titipan'
                     : (entryType == 'refund'
-                          ? 'Kembalikan sisa dana'
-                          : 'Pemakaian dana titipan'))
-              : title.trim(),
-          merchantName: Value(
-            cleanMerchant == null || cleanMerchant.isEmpty
-                ? null
-                : cleanMerchant,
-          ),
+                          ? 'Kembalikan Sisa Dana'
+                          : 'Pemakaian Dana Titipan'))
+              : TextFormatter.toSmartTitleCase(title),
+          merchantName: Value(cleanMerchant),
           note: Value(note.trim()),
           externalRef: Value(externalRef),
           quantity: Value(safeQty),
@@ -4072,8 +4575,8 @@ FROM trust_funds tf
       }
       final fund = summary.fund;
       final cleanItem = (itemName?.trim().isNotEmpty ?? false)
-          ? itemName!.trim()
-          : 'Sisa titipan: ${fund.title}';
+          ? TextFormatter.toSmartTitleCase(itemName!)
+          : 'Sisa Titipan: ${fund.title}';
       final cleanNote = note.trim().isNotEmpty
           ? note.trim()
           : 'Klaim sisa dana titipan dari ${fund.ownerName}';
@@ -4699,17 +5202,16 @@ FROM trust_funds tf
     String note = '',
     required List<TemplateItemInput> items,
   }) async {
-    final cleanName = name.trim();
+    final cleanName = TextFormatter.toSmartTitleCase(name);
     if (cleanName.isEmpty) {
       throw ArgumentError('Nama paket transaksi wajib diisi');
     }
     if (items.isEmpty) {
       throw ArgumentError('Minimal harus ada 1 item dalam paket');
     }
-    final cleanMerchant = merchantName?.trim();
-    final effectiveMerchant = (cleanMerchant == null || cleanMerchant.isEmpty)
-        ? null
-        : cleanMerchant;
+    final effectiveMerchant = TextFormatter.toSmartTitleCaseOrNull(
+      merchantName,
+    );
     final nowMillis = DateTime.now().toUtc().millisecondsSinceEpoch;
 
     return transaction(() async {
@@ -4749,7 +5251,7 @@ FROM trust_funds tf
         await into(transactionTemplateItems).insert(
           TransactionTemplateItemsCompanion.insert(
             templateId: tplId,
-            itemName: it.itemName.trim(),
+            itemName: TextFormatter.toSmartTitleCase(it.itemName),
             quantity: Value(qty),
             unitPrice: it.unitPrice,
             amount: it.amount > 0 ? it.amount : it.unitPrice * qty,

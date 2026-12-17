@@ -694,7 +694,7 @@ void main() {
       );
       expect(parsedQuick, isNotNull);
       expect(parsedQuick.amount, 18000);
-      expect(parsedQuick.merchantName, 'fore');
+      expect(parsedQuick.merchantName, 'Fore');
     });
   });
 

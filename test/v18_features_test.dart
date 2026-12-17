@@ -76,7 +76,7 @@ void main() {
       );
       expect(res.type, 'expense');
       expect(res.amount, 18000);
-      expect(res.itemName, 'Kopi susu');
+      expect(res.itemName, 'Kopi Susu');
       expect(res.walletId, 2);
       expect(res.pocketId, 10);
       expect(res.canQuickSave, isTrue);
@@ -90,7 +90,7 @@ void main() {
       );
       expect(exp.type, 'expense');
       expect(exp.amount, 25000);
-      expect(exp.itemName, 'Makan siang');
+      expect(exp.itemName, 'Makan Siang');
       expect(exp.merchantName, 'Warteg Bahari');
       expect(exp.walletId, 1);
 

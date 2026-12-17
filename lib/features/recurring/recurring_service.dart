@@ -5,6 +5,7 @@ import 'package:sakuin/core/db/db_provider.dart';
 import 'package:sakuin/core/providers/clock_provider.dart';
 import 'package:sakuin/core/services/notification_service.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
+import 'package:sakuin/core/utils/text_formatter.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 
 final recurringRulesProvider = StreamProvider<List<RecurringRule>>((ref) {
@@ -173,12 +174,13 @@ class RecurringService {
     required bool autoCreate,
     required bool isActive,
   }) async {
+    final cleanTitle = TextFormatter.toSmartTitleCase(title);
     if (id != null) {
       await (_db.update(
         _db.recurringRules,
       )..where((r) => r.id.equals(id))).write(
         RecurringRulesCompanion(
-          title: Value(title.trim()),
+          title: Value(cleanTitle),
           type: Value(type),
           amount: Value(amount),
           categoryId: Value(categoryId),
@@ -198,7 +200,7 @@ class RecurringService {
         .into(_db.recurringRules)
         .insert(
           RecurringRulesCompanion.insert(
-            title: title.trim(),
+            title: cleanTitle,
             type: type,
             amount: amount,
             categoryId: Value(categoryId),

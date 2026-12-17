@@ -6,6 +6,7 @@ import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
 import 'package:sakuin/core/widgets/empty_state.dart';
+import 'package:sakuin/features/debt/batch_settle_debt_sheet.dart';
 import 'package:sakuin/features/debt/debt_detail_screen.dart';
 import 'package:sakuin/features/debt/debt_form_sheet.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
@@ -31,7 +32,24 @@ class _DebtListScreenState extends ConsumerState<DebtListScreen> {
     final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Hutang & Piutang')),
+      appBar: AppBar(
+        title: const Text('Hutang & Piutang'),
+        actions: [
+          if (totals.iOweTotal > 0 || totals.theyOweTotal > 0)
+            TextButton.icon(
+              onPressed: () => showBatchSettleDebtSheet(
+                context,
+                initialDirection: _viewMode == 'i_owe'
+                    ? 'i_owe'
+                    : (_viewMode == 'they_owe'
+                          ? 'they_owe'
+                          : (totals.iOweTotal > 0 ? 'i_owe' : 'they_owe')),
+              ),
+              icon: const Icon(Icons.done_all_rounded, size: 18),
+              label: const Text('Bayar Sekaligus'),
+            ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => showDebtFormSheet(
           context,

@@ -154,6 +154,7 @@ class DebtActions {
     int? categoryId,
     String? itemName,
     String note = '',
+    String? attachmentPath,
   }) async {
     late int paymentId;
     final canRecordExpense =
@@ -166,7 +167,7 @@ class DebtActions {
           ? itemName.trim()
           : (debtSummary.debt.note.trim().isNotEmpty
                 ? debtSummary.debt.note.trim()
-                : 'Bayar hutang ${debtSummary.person.name}');
+                : 'Bayar Hutang ${debtSummary.person.name}');
       final effectiveCatId =
           categoryId ?? await _db.findCategoryIdByName('Lainnya', 'expense');
       paymentId = await _db.addDebtPaymentAsExpense(
@@ -181,6 +182,7 @@ class DebtActions {
         note: note.trim().isNotEmpty
             ? note.trim()
             : 'Pelunasan hutang ke ${debtSummary.person.name}',
+        attachmentPath: attachmentPath,
       );
     } else {
       paymentId = await _db.addDebtPayment(
@@ -190,6 +192,7 @@ class DebtActions {
         walletId: walletId,
         pocketId: walletId == null ? null : pocketId,
         note: note,
+        attachmentPath: attachmentPath,
       );
     }
 
@@ -212,6 +215,95 @@ class DebtActions {
       );
     }
     return paymentId;
+  }
+
+  /// Ikhlaskan / Anggap Lunas hutang atau piutang.
+  Future<({int paymentId, int? transactionId})> forgiveDebt({
+    required DebtWithSummary debtSummary,
+    int? amount,
+    required DateTime occurredAt,
+    required bool recordInReport,
+    int? categoryId,
+    int? fallbackWalletId,
+    String note = '',
+  }) async {
+    final result = await _db.forgiveDebt(
+      debtId: debtSummary.debt.id,
+      amount: amount,
+      occurredAt: occurredAt,
+      recordInReport: recordInReport,
+      categoryId: categoryId,
+      fallbackWalletId: fallbackWalletId,
+      note: note,
+    );
+    _bumpRevision();
+
+    final forgivenAmt = amount ?? debtSummary.remaining;
+    final newRemaining = (debtSummary.remaining - forgivenAmt).clamp(
+      0,
+      debtSummary.debt.principal,
+    );
+    if (newRemaining <= 0) {
+      await _notif.cancelDebtReminder(debtSummary.debt.id);
+    } else if (debtSummary.debt.dueDate != null) {
+      await _notif.scheduleDebtReminder(
+        debtId: debtSummary.debt.id,
+        personName: debtSummary.person.name,
+        direction: debtSummary.debt.direction,
+        remaining: newRemaining,
+        dueDate: DateTime.fromMillisecondsSinceEpoch(debtSummary.debt.dueDate!)
+            .toLocal(),
+      );
+    }
+    return result;
+  }
+
+  /// Lunasi beberapa catatan hutang/piutang sekaligus dengan 1 bukti transaksi yang sama.
+  Future<({List<int> paymentIds, String? splitGroupId})> batchSettleDebts({
+    required List<DebtWithSummary> selectedDebts,
+    required List<BatchSettleDebtItemInput> items,
+    required DateTime paidAt,
+    required int? walletId,
+    int? pocketId,
+    bool recordAsExpense = true,
+    int? defaultCategoryId,
+    String note = '',
+    String? attachmentPath,
+  }) async {
+    final effectiveCatId =
+        defaultCategoryId ??
+        await _db.findCategoryIdByName('Lainnya', 'expense');
+    final result = await _db.batchSettleDebts(
+      items: items,
+      paidAt: paidAt,
+      walletId: walletId,
+      pocketId: pocketId,
+      recordAsExpense: recordAsExpense,
+      defaultCategoryId: effectiveCatId,
+      note: note,
+      attachmentPath: attachmentPath,
+    );
+    _bumpRevision();
+
+    final byId = {for (final d in selectedDebts) d.debt.id: d};
+    for (final input in items) {
+      final d = byId[input.debtId];
+      if (d == null) continue;
+      final newRem = (d.remaining - input.amount).clamp(0, d.debt.principal);
+      if (newRem <= 0) {
+        await _notif.cancelDebtReminder(d.debt.id);
+      } else if (d.debt.dueDate != null) {
+        await _notif.scheduleDebtReminder(
+          debtId: d.debt.id,
+          personName: d.person.name,
+          direction: d.debt.direction,
+          remaining: newRem,
+          dueDate: DateTime.fromMillisecondsSinceEpoch(d.debt.dueDate!)
+              .toLocal(),
+        );
+      }
+    }
+    return result;
   }
 
   /// Lepaskan tautan dompet langsung pada pembayaran lama agar breakdown ke transaksi

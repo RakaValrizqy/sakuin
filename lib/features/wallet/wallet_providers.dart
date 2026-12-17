@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/db/db_provider.dart';
+import 'package:sakuin/core/utils/text_formatter.dart';
 import 'package:sakuin/features/trust/trust_providers.dart';
 
 final walletsWithBalancesProvider = StreamProvider<List<WalletWithBalance>>((
@@ -89,10 +90,11 @@ class WalletActions {
     required int initialBalance,
     required bool includeInTotal,
   }) async {
+    final cleanName = TextFormatter.toSmartTitleCase(name);
     if (id != null) {
       await (_db.update(_db.wallets)..where((w) => w.id.equals(id))).write(
         WalletsCompanion(
-          name: Value(name.trim()),
+          name: Value(cleanName),
           type: Value(type),
           icon: Value(icon),
           color: Value(color),
@@ -108,7 +110,7 @@ class WalletActions {
         .into(_db.wallets)
         .insert(
           WalletsCompanion.insert(
-            name: name.trim(),
+            name: cleanName,
             type: type,
             icon: icon,
             color: color,
@@ -167,6 +169,7 @@ class WalletActions {
     int? targetAmount,
     int? manualAllocationBalance,
   }) async {
+    final cleanName = TextFormatter.toSmartTitleCase(name);
     return _db.transaction(() async {
       late int pocketId;
       if (id != null) {
@@ -174,7 +177,7 @@ class WalletActions {
           _db.walletPockets,
         )..where((p) => p.id.equals(id))).write(
           WalletPocketsCompanion(
-            name: Value(name.trim()),
+            name: Value(cleanName),
             icon: Value(icon),
             color: Value(color),
             targetAmount: Value(targetAmount),
@@ -188,7 +191,7 @@ class WalletActions {
             .insert(
               WalletPocketsCompanion.insert(
                 walletId: Value(walletId),
-                name: name.trim(),
+                name: cleanName,
                 icon: icon,
                 color: color,
                 targetAmount: Value(targetAmount),

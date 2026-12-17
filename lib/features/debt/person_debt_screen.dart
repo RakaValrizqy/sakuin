@@ -5,6 +5,7 @@ import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
+import 'package:sakuin/features/debt/batch_settle_debt_sheet.dart';
 import 'package:sakuin/features/debt/debt_detail_screen.dart';
 import 'package:sakuin/features/debt/debt_form_sheet.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
@@ -47,8 +48,28 @@ class PersonDebtScreen extends ConsumerWidget {
       summaryLine = 'Tidak ada sisa hutang aktif dengan ${person.name}';
     }
 
+    final openDebts = personDebts
+        .where((d) => d.debt.status == 'open' && d.remaining > 0)
+        .toList();
+    final hasOpenIOwe = openDebts.any((d) => d.debt.direction == 'i_owe');
+
     return Scaffold(
-      appBar: AppBar(title: Text(person.name)),
+      appBar: AppBar(
+        title: Text(person.name),
+        actions: [
+          if (openDebts.isNotEmpty)
+            IconButton(
+              tooltip: 'Lunasi beberapa item sekaligus',
+              icon: const Icon(Icons.done_all_rounded),
+              onPressed: () => showBatchSettleDebtSheet(
+                context,
+                initialDirection: hasOpenIOwe ? 'i_owe' : 'they_owe',
+                personId: person.id,
+                personName: person.name,
+              ),
+            ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () =>
             showDebtFormSheet(context, prefillPersonName: person.name),
@@ -77,6 +98,26 @@ class PersonDebtScreen extends ConsumerWidget {
                     Text(
                       person.phone!,
                       style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                  if (openDebts.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.tonalIcon(
+                        onPressed: () => showBatchSettleDebtSheet(
+                          context,
+                          initialDirection: hasOpenIOwe ? 'i_owe' : 'they_owe',
+                          personId: person.id,
+                          personName: person.name,
+                        ),
+                        icon: const Icon(Icons.done_all_rounded, size: 18),
+                        label: Text(
+                          openDebts.length > 1
+                              ? 'Bayar / Lunasi Sekaligus (${openDebts.length} item)'
+                              : 'Bayar / Lunasi Sekarang',
+                        ),
+                      ),
                     ),
                   ],
                 ],

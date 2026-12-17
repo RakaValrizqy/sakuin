@@ -1,4 +1,5 @@
 import 'package:sakuin/core/db/app_database.dart';
+import 'package:sakuin/core/utils/text_formatter.dart';
 
 /// Hasil uraian input cepat 1 baris (100% lokal/offline).
 /// Contoh: "kopi susu 18rb @kopi kenangan gopay harian"
@@ -101,7 +102,9 @@ class QuickInputParser {
       r'@(?:"([^"]+)"|([A-Za-z0-9][A-Za-z0-9._\-]*(?:\s+[A-Za-z0-9._\-]+){0,2}))',
     ).firstMatch(working);
     if (atMatch != null) {
-      merchantName = (atMatch.group(1) ?? atMatch.group(2))?.trim();
+      merchantName = TextFormatter.toSmartTitleCaseOrNull(
+        atMatch.group(1) ?? atMatch.group(2),
+      );
       working =
           '${working.substring(0, atMatch.start)} ${working.substring(atMatch.end)}'
               .trim()
@@ -164,7 +167,9 @@ class QuickInputParser {
         )
         .trim();
 
-    String? itemName = cleanText.isEmpty ? null : _capitalizeFirst(cleanText);
+    String? itemName = cleanText.isEmpty
+        ? null
+        : TextFormatter.toSmartTitleCase(cleanText);
     int? categoryId;
     String note = '';
 
@@ -380,10 +385,5 @@ class QuickInputParser {
     }
 
     return null;
-  }
-
-  static String _capitalizeFirst(String text) {
-    if (text.isEmpty) return text;
-    return text[0].toUpperCase() + text.substring(1);
   }
 }
