@@ -121,6 +121,30 @@ class MainActivity : FlutterFragmentActivity() {
                             SakuinWidgetProvider.KEY_IS_OVER_LIMIT,
                             call.argument<Boolean>("isOverLimit") ?: false,
                         )
+                        .putInt(
+                            SakuinWidgetProvider.KEY_SNAPSHOT_DAY_KEY,
+                            call.argument<Int>("snapshotDayKey") ?: 0,
+                        )
+                        .putInt(
+                            SakuinWidgetProvider.KEY_PERIOD_END_DAY_KEY,
+                            call.argument<Int>("periodEndDayKey") ?: 0,
+                        )
+                        .putInt(
+                            SakuinWidgetProvider.KEY_PERIOD_START_DAY,
+                            call.argument<Int>("periodStartDay") ?: 1,
+                        )
+                        .putLong(
+                            SakuinWidgetProvider.KEY_REMAINING_POOL,
+                            (call.argument<Number>("remainingPool")?.toLong()) ?: 0L,
+                        )
+                        .putString(
+                            SakuinWidgetProvider.KEY_SOURCE_LABEL,
+                            call.argument<String>("sourceLabel") ?: "Pos Uang Harian",
+                        )
+                        .putBoolean(
+                            SakuinWidgetProvider.KEY_HIDE_BALANCES,
+                            call.argument<Boolean>("hideBalances") ?: false,
+                        )
                         .apply()
                     SakuinWidgetProvider.updateAllWidgets(this)
                     result.success(true)

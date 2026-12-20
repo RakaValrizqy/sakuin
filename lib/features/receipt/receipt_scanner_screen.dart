@@ -16,6 +16,7 @@ import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/receipt/split_bill_screen.dart';
+import 'package:sakuin/features/receipt/statement_import_screen.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
 
@@ -775,6 +776,14 @@ class _ReceiptScannerScreenState extends ConsumerState<ReceiptScannerScreen> {
           onPressed: _pickFromGallery,
           icon: const Icon(Icons.photo_library_outlined),
           label: const Text('Pilih Foto / Screenshot dari Galeri'),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const StatementImportScreen()),
+          ),
+          icon: const Icon(Icons.photo_filter_outlined),
+          label: const Text('Import Screenshot Mutasi Bank / E-Wallet'),
         ),
         const SizedBox(height: 12),
         OutlinedButton.icon(

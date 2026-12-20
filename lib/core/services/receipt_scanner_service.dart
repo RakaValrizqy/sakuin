@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sakuin/core/utils/receipt_parser.dart';
+import 'package:sakuin/core/utils/statement_screenshot_parser.dart';
 
 class GeminiKeyTestResult {
   const GeminiKeyTestResult({
@@ -135,6 +136,43 @@ class ReceiptScannerService {
 
     final rawText = await _recognizeTextOffline(filePath);
     return ReceiptParser.parseOcrText(
+      rawText,
+      engineUsed: 'mlkit_offline',
+      fallbackNotice: fallbackNotice,
+    );
+  }
+
+  /// Ekstrak daftar transaksi dari screenshot riwayat/mutasi m-Banking & E-Wallet
+  /// (Livin' by Mandiri, wondr by BNI, DANA, GoPay, BCA/myBCA, OVO, ShopeePay, SeaBank, BRImo, dll.).
+  /// Hibrida: mencoba Gemini Vision jika API Key aktif, dan otomatis fallback ke OCR Lokal ML Kit.
+  Future<ParsedStatementResult> scanStatementScreenshot(
+    String filePath, {
+    bool forceOffline = false,
+  }) async {
+    final apiKey = forceOffline ? null : await getGeminiApiKey();
+    String? fallbackNotice;
+
+    if (apiKey != null && apiKey.isNotEmpty) {
+      try {
+        final aiRes = await _scanStatementWithGeminiVision(filePath, apiKey);
+        if (aiRes != null && aiRes.transactions.isNotEmpty) {
+          return aiRes;
+        }
+        fallbackNotice = 'AI Vision tidak menemukan baris mutasi — dialihkan otomatis ke OCR Lokal (ML Kit).';
+      } on SocketException {
+        fallbackNotice =
+            'Sedang offline — menggunakan OCR Lokal (ML Kit) di perangkat.';
+      } on TimeoutException {
+        fallbackNotice =
+            'Koneksi ke Gemini lambat — dialihkan ke OCR Lokal (ML Kit).';
+      } catch (e) {
+        fallbackNotice =
+            'Gemini tidak tersedia ($e) — dialihkan ke OCR Lokal (ML Kit).';
+      }
+    }
+
+    final rawText = await _recognizeTextOffline(filePath);
+    return StatementScreenshotParser.parseOcrText(
       rawText,
       engineUsed: 'mlkit_offline',
       fallbackNotice: fallbackNotice,
@@ -572,6 +610,149 @@ Aturan penting:
         final parsed = ReceiptParser.parseGeminiJson(text);
         if (parsed != null) return parsed;
         attemptErrors.add('$model: JSON struk tidak dapat diparse');
+      } on SocketException {
+        rethrow;
+      } on TimeoutException {
+        attemptErrors.add('$model: timeout');
+        continue;
+      } catch (e) {
+        if (e.toString().contains('tidak valid') ||
+            e.toString().contains('API_KEY_INVALID')) {
+          rethrow;
+        }
+        attemptErrors.add('$model: $e');
+      }
+    }
+
+    if (attemptErrors.isNotEmpty) {
+      throw Exception(attemptErrors.take(2).join(' | '));
+    }
+    return null;
+  }
+
+  Future<ParsedStatementResult?> _scanStatementWithGeminiVision(
+    String filePath,
+    String apiKey,
+  ) async {
+    var preparedPath = filePath;
+    try {
+      final compressed = await _channel.invokeMethod<String>(
+        'prepareImageForAi',
+        {'filePath': filePath},
+      );
+      if (compressed != null && compressed.isNotEmpty) {
+        preparedPath = compressed;
+      }
+    } catch (_) {}
+
+    final bytes = await File(preparedPath).readAsBytes();
+    final mimeType = detectImageMimeType(bytes);
+    final b64 = base64Encode(bytes);
+    final now = DateTime.now();
+    final todayIso =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+
+    final prompt =
+        '''
+Kamu adalah pembaca screenshot riwayat/mutasi transaksi m-Banking & E-Wallet Indonesia (Livin' by Mandiri, wondr by BNI, DANA, GoPay, BCA/myBCA, OVO, ShopeePay, SeaBank, BRImo, Jago, Blu).
+Tanggal hari ini adalah $todayIso.
+Ekstrak SELURUH baris transaksi yang terlihat pada screenshot ini menjadi JSON MURNI tanpa markdown dengan format persis:
+{
+  "sourceBank": "Mandiri | BNI | DANA | GoPay | BCA | OVO | ShopeePay | SeaBank | BRI | BSI | Jago | Blu | null",
+  "transactions": [
+    {
+      "type": "expense | income",
+      "amount": 25000,
+      "title": "Nama singkat item / keterangan transaksi",
+      "merchantName": "Nama merchant / pengirim / penerima atau null",
+      "date": "YYYY-MM-DD",
+      "time": "HH:mm atau null",
+      "category": "Makanan & Minuman | Transportasi | Belanja | Tagihan & Utilitas | Kesehatan | Hiburan | Gaji | Bonus | Hadiah | Lainnya"
+    }
+  ]
+}
+Aturan penting:
+- Semua nominal integer Rupiah positif tanpa titik/koma (contoh: 25000).
+- Gunakan tanda (- / merah / DB / Keluar / Bayar / QRIS) sebagai "expense", dan (+ / hijau / CR / Masuk / Terima / Top Up) sebagai "income".
+- JANGAN masukkan baris ringkasan saldo ("Saldo Rekening", "Total Pengeluaran", "Total Pemasukan") sebagai transaksi.
+- Jika tertulis "Hari ini", gunakan $todayIso; jika "Kemarin", gunakan tanggal kemarin.
+- Pertahankan urutan transaksi dari atas ke bawah sesuai screenshot.
+''';
+
+    final models = await _resolveCandidateModels(apiKey);
+    final attemptErrors = <String>[];
+
+    Future<({int statusCode, String body})> callModel(
+      String model, {
+      required bool useJsonConfig,
+    }) async {
+      final payload = <String, dynamic>{
+        'contents': [
+          {
+            'parts': [
+              {'text': prompt},
+              {
+                'inline_data': {'mime_type': mimeType, 'data': b64},
+              },
+            ],
+          },
+        ],
+        if (useJsonConfig)
+          'generationConfig': {
+            'temperature': 0.1,
+            'responseMimeType': 'application/json',
+          },
+      };
+
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 12);
+      try {
+        final uri = Uri.parse(
+          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
+        );
+        final req = await client.postUrl(uri);
+        req.headers.contentType = ContentType.json;
+        req.headers.set('x-goog-api-key', apiKey);
+        req.write(jsonEncode(payload));
+        final res = await req.close().timeout(const Duration(seconds: 35));
+        final resBody = await res.transform(utf8.decoder).join();
+        return (statusCode: res.statusCode, body: resBody);
+      } finally {
+        client.close(force: true);
+      }
+    }
+
+    for (final model in models.take(4)) {
+      try {
+        var result = await callModel(model, useJsonConfig: true);
+        if (result.statusCode == 400) {
+          result = await callModel(model, useJsonConfig: false);
+        }
+        if (result.statusCode == 401 || result.statusCode == 403) {
+          final apiMsg = _extractApiErrorMessage(result.body);
+          throw Exception(
+            apiMsg ?? 'API Key Gemini tidak valid (HTTP ${result.statusCode})',
+          );
+        }
+        if (result.statusCode != 200) {
+          final apiMsg = _extractApiErrorMessage(result.body);
+          attemptErrors.add(
+            apiMsg != null
+                ? '$model: $apiMsg (HTTP ${result.statusCode})'
+                : '$model: HTTP ${result.statusCode}',
+          );
+          continue;
+        }
+        final decoded = jsonDecode(result.body);
+        if (decoded is! Map<String, dynamic>) continue;
+        final text = extractGeminiText(decoded);
+        if (text == null || text.trim().isEmpty) continue;
+        final parsed = StatementScreenshotParser.parseGeminiJson(
+          text,
+          referenceNow: now,
+        );
+        if (parsed != null && parsed.transactions.isNotEmpty) return parsed;
+        attemptErrors.add('$model: JSON mutasi tidak dapat diparse');
       } on SocketException {
         rethrow;
       } on TimeoutException {

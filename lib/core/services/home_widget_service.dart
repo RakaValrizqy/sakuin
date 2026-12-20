@@ -40,6 +40,9 @@ class HomeWidgetService {
     required SafeToSpendResult result,
     required int personalBalance,
     required bool hideBalances,
+    required int snapshotDayKey,
+    required int periodEndDayKey,
+    required int periodStartDay,
   }) async {
     final safeText = hideBalances
         ? CurrencyFormatter.masked
@@ -55,7 +58,7 @@ class HomeWidgetService {
         : 'Saldo Pribadi: ${CurrencyFormatter.formatCompact(personalBalance)}';
 
     final sig =
-        '$safeText|$daysText|$subtitle|$personalText|${result.isOverDailyLimit}';
+        '$safeText|$daysText|$subtitle|$personalText|${result.isOverDailyLimit}|$snapshotDayKey|$periodEndDayKey|$periodStartDay|${result.remainingPool}|$hideBalances';
     if (_lastSignature == sig) return;
     _lastSignature = sig;
 
@@ -66,6 +69,12 @@ class HomeWidgetService {
         'subtitle': subtitle,
         'personalBalance': personalText,
         'isOverLimit': result.isOverDailyLimit,
+        'snapshotDayKey': snapshotDayKey,
+        'periodEndDayKey': periodEndDayKey,
+        'periodStartDay': periodStartDay,
+        'remainingPool': result.remainingPool,
+        'sourceLabel': result.sourceLabel,
+        'hideBalances': hideBalances,
       });
     } catch (_) {
       // Aman diabaikan di luar Android / saat unit test.

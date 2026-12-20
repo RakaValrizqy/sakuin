@@ -314,6 +314,9 @@ class SafeToSpendCard extends ConsumerWidget {
             result: result,
             personalBalance: totalBalance,
             hideBalances: hideBalances,
+            snapshotDayKey: todayKey,
+            periodEndDayKey: period.endDayKey,
+            periodStartDay: startDay,
           );
     });
 

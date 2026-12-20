@@ -9,6 +9,7 @@ import 'package:sakuin/features/category/category_list_screen.dart';
 import 'package:sakuin/features/debt/debt_list_screen.dart';
 import 'package:sakuin/features/qris/qris_inbox_screen.dart';
 import 'package:sakuin/features/receipt/receipt_scanner_screen.dart';
+import 'package:sakuin/features/receipt/statement_import_screen.dart';
 import 'package:sakuin/features/recurring/recurring_screen.dart';
 import 'package:sakuin/features/report/item_price_analytics_screen.dart';
 import 'package:sakuin/features/settings/backup_screen.dart';
@@ -80,6 +81,12 @@ class MoreScreen extends ConsumerWidget {
                       )
                     : null,
                 onTap: () => push(const QrisInboxScreen()),
+              ),
+              _MoreHubTile(
+                icon: Icons.photo_filter_outlined,
+                title: 'Import Screenshot Mutasi',
+                subtitle: 'Deteksi riwayat Livin\', wondr, DANA, GoPay, dll.',
+                onTap: () => push(const StatementImportScreen()),
               ),
               _MoreHubTile(
                 icon: Icons.layers_outlined,

@@ -16,6 +16,7 @@ import 'package:sakuin/features/category/category_form_sheet.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/debt/settle_debt_from_income_sheet.dart';
 import 'package:sakuin/features/receipt/split_bill_screen.dart';
+import 'package:sakuin/features/receipt/statement_import_screen.dart';
 import 'package:sakuin/features/template/template_picker_sheet.dart';
 import 'package:sakuin/features/template/template_providers.dart';
 import 'package:sakuin/features/transaction/split_transaction_sheet.dart';
@@ -1217,6 +1218,53 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
                     title: 'Sumber Otomatis',
                     padding: EdgeInsets.fromLTRB(4, 8, 4, 12),
                   ),
+                  NeobankCard(
+                    padding: const EdgeInsets.all(14),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const StatementImportScreen(),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: AppColors.accentSoft(context),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(
+                            Icons.photo_filter_outlined,
+                            size: 20,
+                            color: accent,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Import Screenshot Mutasi',
+                                style: tt.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Scan riwayat Livin\', wondr, DANA, GoPay, BCA, dll. sekaligus',
+                                style: tt.bodySmall?.copyWith(color: muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.chevron_right_rounded, color: muted),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   // Status Auto-Catat dari Notifikasi HP (100% Lokal, Opsional)
                   NeobankCard(
                     padding: const EdgeInsets.symmetric(vertical: 4),
