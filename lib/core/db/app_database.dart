@@ -6267,6 +6267,8 @@ FROM trust_funds tf
 
   /// Terapkan seluruh item Paket Transaksi sebagai catatan pemakaian (`spend`) pada Dana Titipan
   /// secara atomik (tetap memotong saldo fisik dompet & dana titipan tanpa menyentuh laporan pribadi).
+  /// Jika [overrideItems] diisi (hasil penyesuaian sekali pakai), item tersebut yang disimpan
+  /// tanpa mengubah paket permanen di database.
   Future<List<int>> applyTemplateToTrustFund({
     required int templateId,
     required int trustFundId,
@@ -6275,6 +6277,7 @@ FROM trust_funds tf
     String? attachmentPath,
     String? externalRef,
     String note = '',
+    List<TemplateItemInput>? overrideItems,
   }) async {
     final tpl = await (select(
       transactionTemplates,
@@ -6282,15 +6285,36 @@ FROM trust_funds tf
     if (tpl == null) {
       throw StateError('Paket transaksi tidak ditemukan');
     }
-    final items =
-        await (select(transactionTemplateItems)
-              ..where((i) => i.templateId.equals(templateId))
-              ..orderBy([
-                (i) => OrderingTerm.asc(i.sortOrder),
-                (i) => OrderingTerm.asc(i.id),
-              ]))
-            .get();
-    if (items.isEmpty) {
+
+    final effectiveItems = <TemplateItemInput>[];
+    if (overrideItems != null && overrideItems.isNotEmpty) {
+      for (final it in overrideItems) {
+        if (it.amount > 0) effectiveItems.add(it);
+      }
+    } else {
+      final dbItems =
+          await (select(transactionTemplateItems)
+                ..where((i) => i.templateId.equals(templateId))
+                ..orderBy([
+                  (i) => OrderingTerm.asc(i.sortOrder),
+                  (i) => OrderingTerm.asc(i.id),
+                ]))
+              .get();
+      for (final it in dbItems) {
+        effectiveItems.add(
+          TemplateItemInput(
+            itemName: it.itemName,
+            quantity: it.quantity,
+            unitPrice: it.unitPrice,
+            amount: it.amount,
+            categoryId: it.categoryId,
+            pocketId: it.pocketId,
+            note: it.note,
+          ),
+        );
+      }
+    }
+    if (effectiveItems.isEmpty) {
       throw StateError('Paket transaksi tidak memiliki item');
     }
 
@@ -6300,7 +6324,7 @@ FROM trust_funds tf
 
     return transaction(() async {
       final entryIds = <int>[];
-      for (final it in items) {
+      for (final it in effectiveItems) {
         final itemNote = it.note.isNotEmpty
             ? it.note
             : (cleanExtraNote.isNotEmpty ? cleanExtraNote : tpl.note);
@@ -6337,6 +6361,8 @@ FROM trust_funds tf
   /// - Jika [splitPerItem] = true: membuat 1 catatan hutang per item paket (agar nanti bisa dilunasi
   ///   sebagian sekaligus lewat fitur Bayar Sekaligus).
   /// - Jika [splitPerItem] = false: membuat 1 catatan hutang gabungan dengan rincian item pada catatan.
+  /// - Jika [overrideItems] diisi (hasil penyesuaian sekali pakai karena diskon/ongkir), item tersebut
+  ///   yang disimpan tanpa mengubah paket permanen.
   Future<List<int>> createDebtsFromTemplate({
     required int templateId,
     required String personName,
@@ -6348,6 +6374,7 @@ FROM trust_funds tf
     int? pocketId,
     required bool splitPerItem,
     String extraNote = '',
+    List<TemplateItemInput>? overrideItems,
   }) async {
     final tpl = await (select(
       transactionTemplates,
@@ -6355,15 +6382,36 @@ FROM trust_funds tf
     if (tpl == null) {
       throw StateError('Paket transaksi tidak ditemukan');
     }
-    final items =
-        await (select(transactionTemplateItems)
-              ..where((i) => i.templateId.equals(templateId))
-              ..orderBy([
-                (i) => OrderingTerm.asc(i.sortOrder),
-                (i) => OrderingTerm.asc(i.id),
-              ]))
-            .get();
-    if (items.isEmpty) {
+
+    final effectiveItems = <TemplateItemInput>[];
+    if (overrideItems != null && overrideItems.isNotEmpty) {
+      for (final it in overrideItems) {
+        if (it.amount > 0) effectiveItems.add(it);
+      }
+    } else {
+      final dbItems =
+          await (select(transactionTemplateItems)
+                ..where((i) => i.templateId.equals(templateId))
+                ..orderBy([
+                  (i) => OrderingTerm.asc(i.sortOrder),
+                  (i) => OrderingTerm.asc(i.id),
+                ]))
+              .get();
+      for (final it in dbItems) {
+        effectiveItems.add(
+          TemplateItemInput(
+            itemName: it.itemName,
+            quantity: it.quantity,
+            unitPrice: it.unitPrice,
+            amount: it.amount,
+            categoryId: it.categoryId,
+            pocketId: it.pocketId,
+            note: it.note,
+          ),
+        );
+      }
+    }
+    if (effectiveItems.isEmpty) {
       throw StateError('Paket transaksi tidak memiliki item');
     }
 
@@ -6377,7 +6425,7 @@ FROM trust_funds tf
       final debtIds = <int>[];
 
       if (splitPerItem) {
-        for (final it in items) {
+        for (final it in effectiveItems) {
           final qtyPrefix = it.quantity > 1 ? '${it.quantity}x ' : '';
           final baseLabel = '$qtyPrefix${it.itemName}';
           final noteParts = <String>[
@@ -6401,8 +6449,8 @@ FROM trust_funds tf
           debtIds.add(id);
         }
       } else {
-        final total = items.fold<int>(0, (s, it) => s + it.amount);
-        final itemSummary = items
+        final total = effectiveItems.fold<int>(0, (s, it) => s + it.amount);
+        final itemSummary = effectiveItems
             .map(
               (it) => it.quantity > 1
                   ? '${it.quantity}x ${it.itemName}'

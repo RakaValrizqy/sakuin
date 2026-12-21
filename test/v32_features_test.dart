@@ -472,6 +472,96 @@ void main() {
       expect(afterTpl.items[0].amount, 19000);
       expect(afterTpl.items[1].amount, 14000);
     });
+
+    test('applyTemplateToTrustFund & createDebtsFromTemplate respect overrideItems without altering permanent template', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(() => db.close());
+
+      final gopayId = await db
+          .into(db.wallets)
+          .insert(
+            WalletsCompanion.insert(
+              name: 'GoPay',
+              type: 'ewallet',
+              icon: 'ewallet',
+              color: 0xFF00AA13,
+              initialBalance: const Value(200000),
+            ),
+          );
+      final foodCatId =
+          await db.findCategoryIdByName('Makanan & Minuman', 'expense') ?? 1;
+
+      final tplId = await db.saveTransactionTemplate(
+        name: 'Paket Mie Gacoan',
+        type: 'expense',
+        merchantName: 'Mie Gacoan',
+        defaultWalletId: gopayId,
+        items: [
+          TemplateItemInput(
+            itemName: 'Mie Gacoan',
+            quantity: 2,
+            unitPrice: 9500,
+            amount: 19000,
+            categoryId: foodCatId,
+          ),
+          TemplateItemInput(
+            itemName: 'Dimsum Udang Keju',
+            quantity: 2,
+            unitPrice: 7000,
+            amount: 14000,
+            categoryId: foodCatId,
+          ),
+        ],
+      );
+
+      final loaded = (await db.watchTransactionTemplates().first).first;
+
+      // 1) Dana Titipan with GoPay Coins -Rp 20 -> total 32.980
+      final fundId = await db.saveTrustFund(
+        title: 'Liburan Bunda',
+        ownerName: 'Bunda',
+        color: 0xFF009688,
+        initialDepositAmount: 100000,
+        initialWalletId: gopayId,
+      );
+      final discountedItems = TemplateAdjustmentHelper.adjustTemplateItems(
+        loaded.items,
+        actualTotal: 32980,
+        mode: TemplateAdjustmentMode.proportional,
+      );
+      final trustEntryIds = await db.applyTemplateToTrustFund(
+        templateId: tplId,
+        trustFundId: fundId,
+        walletId: gopayId,
+        overrideItems: discountedItems,
+      );
+      expect(trustEntryIds.length, 2);
+      final fundSummary = await db.getTrustFundWithSummary(fundId);
+      expect(fundSummary!.balance, 100000 - 32980);
+
+      // 2) Hutang split per item with extra ongkir +Rp 4.500 -> 3 debts totaling 37.500
+      final ongkirItems = TemplateAdjustmentHelper.adjustTemplateItems(
+        loaded.items,
+        actualTotal: 37500,
+        mode: TemplateAdjustmentMode.extraFeeLine,
+      );
+      final debtIds = await db.createDebtsFromTemplate(
+        templateId: tplId,
+        personName: 'Biyu',
+        direction: 'they_owe',
+        createdAt: DateTime(2026, 12, 21, 10, 0),
+        splitPerItem: true,
+        overrideItems: ongkirItems,
+      );
+      expect(debtIds.length, 3);
+      final debts = await db.getDebtsWithSummary();
+      expect(debts.fold<int>(0, (s, d) => s + d.debt.principal), 37500);
+
+      // Permanent template stays 100% untouched at 33.000
+      final afterTpl = (await db.watchTransactionTemplates().first).first;
+      expect(afterTpl.totalAmount, 33000);
+      expect(afterTpl.items.length, 2);
+    });
   });
 
   group('v3.2.0 — showApplyTemplateSheet Widget Smoke Tests (360px Dark & Light)', () {
@@ -578,8 +668,30 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text('Paket "Paket Mie Gacoan"'), findsOneWidget);
+          expect(find.text('- Potongan / Diskon'), findsOneWidget);
+          expect(find.text('+ Ongkir / Layanan'), findsOneWidget);
           expect(find.text('Bagi proporsional'), findsOneWidget);
           expect(find.text('Potong 1 item terbesar'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          // Test quick "+ Ongkir / Layanan" chip -> type 4500 -> adds Ongkir line automatically!
+          await tester.tap(find.text('+ Ongkir / Layanan'));
+          await tester.pumpAndSettle();
+          await tester.enterText(
+            find.widgetWithText(TextField, 'Nominal ongkir / biaya tambahan'),
+            '4500',
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Ongkir / Biaya Layanan'), findsOneWidget);
+
+          // Switch back to "- Potongan / Diskon" -> type 20 -> exact 32.980
+          await tester.tap(find.text('- Potongan / Diskon'));
+          await tester.pumpAndSettle();
+          await tester.enterText(
+            find.widgetWithText(TextField, 'Nominal potongan / koin / diskon'),
+            '20',
+          );
+          await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
 
           // Confirm apply -> returns exact adjusted items summing to 32.980

@@ -18,6 +18,7 @@ import 'package:sakuin/core/widgets/nominal_shortcut_bar.dart';
 import 'package:sakuin/features/category/category_form_sheet.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
 import 'package:sakuin/features/debt/settle_debt_from_income_sheet.dart';
+import 'package:sakuin/features/template/template_apply_sheet.dart';
 import 'package:sakuin/features/template/template_picker_sheet.dart';
 import 'package:sakuin/features/template/template_providers.dart';
 import 'package:sakuin/features/transaction/split_transaction_sheet.dart';
@@ -223,57 +224,28 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
       return;
     }
 
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      useSafeArea: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              NeobankSheetHeader(
-                title: 'Pakai Paket "${picked.template.name}"',
-                subtitle:
-                    '${picked.items.length} item (${picked.totalQuantity} qty) • Total ${CurrencyFormatter.format(picked.totalAmount)}',
-                padding: const EdgeInsets.only(bottom: 16),
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => Navigator.pop(ctx, 'customize'),
-                      icon: const Icon(Icons.tune_rounded, size: 18),
-                      label: const Text('Sesuaikan'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () => Navigator.pop(ctx, 'apply'),
-                      icon: const Icon(Icons.bolt_rounded, size: 18),
-                      label: const Text('Catat Langsung'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
+    final res = await showApplyTemplateSheet(
+      context,
+      template: picked,
+      wallets: wallets,
+      initialWalletId: effectiveWalletId,
+      initialActualAmount: _parsedAmount > 0
+          ? _parsedAmount
+          : picked.totalAmount,
+      primaryLabel: 'Catat',
+      customizeLabel: 'Edit Item',
     );
-    if (choice == null || !mounted) return;
+    if (res == null || !mounted) return;
 
-    if (choice == 'customize') {
+    if (res.action == 'customize') {
       await ref
           .read(templateActionsProvider)
           .markTemplateUsed(picked.template.id);
       if (!mounted) return;
       final saved = await showSplitNewTransactionSheet(
         context,
-        totalAmount: picked.totalAmount,
-        walletId: effectiveWalletId,
+        totalAmount: res.actualAmount,
+        walletId: res.walletId,
         occurredAt: _occurredAt,
         merchantName: picked.template.merchantName ?? picked.template.name,
         externalRef: widget.externalRef,
@@ -290,10 +262,11 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
         .read(templateActionsProvider)
         .applyTemplate(
           templateId: picked.template.id,
-          walletId: effectiveWalletId,
+          walletId: res.walletId,
           occurredAt: _occurredAt,
           attachmentPath: _attachmentPath,
           externalRef: widget.externalRef,
+          overrideItems: res.wasAdjusted ? res.adjustedItems : null,
         );
     AppHaptics.medium(haptics);
     if (mounted) {
@@ -301,7 +274,9 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Paket "${picked.template.name}" (${CurrencyFormatter.format(picked.totalAmount)}) berhasil dicatat',
+            res.wasAdjusted
+                ? 'Paket "${picked.template.name}" disesuaikan & dicatat (${CurrencyFormatter.format(res.actualAmount)})'
+                : 'Paket "${picked.template.name}" (${CurrencyFormatter.format(picked.totalAmount)}) berhasil dicatat',
           ),
         ),
       );

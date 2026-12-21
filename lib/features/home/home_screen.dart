@@ -21,8 +21,10 @@ import 'package:sakuin/features/qris/qris_inbox_screen.dart';
 import 'package:sakuin/features/receipt/receipt_scanner_screen.dart';
 import 'package:sakuin/features/recurring/recurring_service.dart';
 import 'package:sakuin/features/settings/backup_screen.dart';
+import 'package:sakuin/features/template/template_apply_sheet.dart';
 import 'package:sakuin/features/template/template_list_screen.dart';
 import 'package:sakuin/features/template/template_providers.dart';
+import 'package:sakuin/features/transaction/split_transaction_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_form_sheet.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 import 'package:sakuin/features/transaction/widgets/transaction_tile.dart';
@@ -527,11 +529,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               ))
                           ? item.template.defaultWalletId!
                           : wallets.first.wallet.id;
+                      final res = await showApplyTemplateSheet(
+                        context,
+                        template: item,
+                        wallets: wallets,
+                        initialWalletId: wId,
+                        initialActualAmount: item.totalAmount,
+                        primaryLabel: 'Catat',
+                        customizeLabel: 'Edit Item',
+                      );
+                      if (res == null || !context.mounted) return;
+                      if (res.action == 'customize') {
+                        await ref
+                            .read(templateActionsProvider)
+                            .markTemplateUsed(item.template.id);
+                        if (!context.mounted) return;
+                        await showSplitNewTransactionSheet(
+                          context,
+                          totalAmount: res.actualAmount,
+                          walletId: res.walletId,
+                          occurredAt: DateTime.now(),
+                          merchantName:
+                              item.template.merchantName ?? item.template.name,
+                          type: item.template.type,
+                          initialTemplate: item,
+                        );
+                        return;
+                      }
                       await ref
                           .read(templateActionsProvider)
                           .applyTemplate(
                             templateId: item.template.id,
-                            walletId: wId,
+                            walletId: res.walletId,
+                            overrideItems: res.wasAdjusted
+                                ? res.adjustedItems
+                                : null,
                           );
                       AppHaptics.medium(
                         ref.read(settingsProvider).hapticsEnabled,
@@ -542,7 +574,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           ..showSnackBar(
                             SnackBar(
                               content: Text(
-                                'Paket "${item.template.name}" (${CurrencyFormatter.format(item.totalAmount)}) tersimpan',
+                                res.wasAdjusted
+                                    ? 'Paket "${item.template.name}" disesuaikan & tersimpan (${CurrencyFormatter.format(res.actualAmount)})'
+                                    : 'Paket "${item.template.name}" (${CurrencyFormatter.format(item.totalAmount)}) tersimpan',
                               ),
                             ),
                           );

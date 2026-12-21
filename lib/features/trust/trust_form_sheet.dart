@@ -13,6 +13,7 @@ import 'package:sakuin/core/widgets/attachment_picker_card.dart';
 import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/core/widgets/nominal_shortcut_bar.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
+import 'package:sakuin/features/template/template_apply_sheet.dart';
 import 'package:sakuin/features/template/template_picker_sheet.dart';
 import 'package:sakuin/features/template/template_providers.dart';
 import 'package:sakuin/features/trust/trust_providers.dart';
@@ -595,26 +596,22 @@ class _RecordToTrustFundSheetState
       return;
     }
 
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Catat ${picked.items.length} Item ke Dana Titipan?'),
-        content: Text(
-          'Paket "${picked.template.name}" (${CurrencyFormatter.format(picked.totalAmount)}) akan dicatat sebagai ${picked.items.length} pemakaian dana titipan.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Catat Semua'),
-          ),
-        ],
-      ),
+    final wallets =
+        ref.read(walletsWithBalancesProvider).valueOrNull ?? const [];
+    final typedAmt = AmountParser.parse(_amountCtrl.text);
+    final res = await showApplyTemplateSheet(
+      context,
+      template: picked,
+      wallets: wallets,
+      initialWalletId: _walletId!,
+      initialActualAmount: (typedAmt != null && typedAmt > 0)
+          ? typedAmt
+          : picked.totalAmount,
+      showWalletPicker: false,
+      showCustomizeButton: false,
+      primaryLabel: 'Catat ke Titipan',
     );
-    if (ok != true || !mounted) return;
+    if (res == null || !mounted) return;
 
     setState(() => _saving = true);
     try {
@@ -628,6 +625,7 @@ class _RecordToTrustFundSheetState
             attachmentPath: _attachmentPath,
             externalRef: widget.externalRef,
             note: _noteCtrl.text.trim(),
+            overrideItems: res.wasAdjusted ? res.adjustedItems : null,
           );
       AppHaptics.medium(haptics);
       if (mounted) {
@@ -635,7 +633,9 @@ class _RecordToTrustFundSheetState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Paket "${picked.template.name}" (${picked.items.length} item) dicatat ke Dana Titipan',
+              res.wasAdjusted
+                  ? 'Paket "${picked.template.name}" disesuaikan & dicatat ke Dana Titipan (${CurrencyFormatter.format(res.actualAmount)})'
+                  : 'Paket "${picked.template.name}" (${picked.items.length} item) dicatat ke Dana Titipan',
             ),
           ),
         );

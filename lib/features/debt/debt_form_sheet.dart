@@ -7,9 +7,11 @@ import 'package:sakuin/core/utils/amount_parser.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
+import 'package:sakuin/core/utils/template_adjustment_helper.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
+import 'package:sakuin/features/template/template_apply_sheet.dart';
 import 'package:sakuin/features/template/template_picker_sheet.dart';
 import 'package:sakuin/features/template/template_providers.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
@@ -62,6 +64,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
   int? _pocketId;
   bool _saving = false;
   TransactionTemplateWithItems? _selectedTemplate;
+  List<TemplateItemInput>? _adjustedTemplateItems;
   bool _splitTemplatePerItem = true;
 
   @override
@@ -105,15 +108,41 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
   }
 
   Future<void> _pickTemplate() async {
+    final existingAmt = AmountParser.parse(_amountCtrl.text);
     final picked = await showTemplatePickerSheet(
       context,
       filterType: 'expense',
+      targetAmount: (existingAmt != null && existingAmt > 0)
+          ? existingAmt
+          : null,
       title: 'Isi Hutang dari Paket Transaksi',
       subtitle: 'Bisa dicatat sebagai 1 hutang gabungan atau dipisah tiap item agar mudah dilunasi sebagian.',
     );
     if (picked == null || !mounted) return;
+
+    final wallets =
+        ref.read(walletsWithBalancesProvider).valueOrNull ?? const [];
+    final initialWId =
+        _walletId ??
+        picked.template.defaultWalletId ??
+        (wallets.isNotEmpty ? wallets.first.wallet.id : 0);
+    final res = await showApplyTemplateSheet(
+      context,
+      template: picked,
+      wallets: wallets,
+      initialWalletId: initialWId,
+      initialActualAmount: (existingAmt != null && existingAmt > 0)
+          ? existingAmt
+          : picked.totalAmount,
+      showWalletPicker: false,
+      showCustomizeButton: false,
+      primaryLabel: 'Pakai Paket',
+    );
+    if (res == null || !mounted) return;
+
     AppHaptics.selection(ref.read(settingsProvider).hapticsEnabled);
-    final itemSummary = picked.items
+    final effectiveItems = res.adjustedItems;
+    final itemSummary = effectiveItems
         .map(
           (it) =>
               it.quantity > 1 ? '${it.quantity}x ${it.itemName}' : it.itemName,
@@ -121,9 +150,10 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
         .join(', ');
     setState(() {
       _selectedTemplate = picked;
-      _splitTemplatePerItem = picked.items.length > 1;
+      _adjustedTemplateItems = res.wasAdjusted ? res.adjustedItems : null;
+      _splitTemplatePerItem = effectiveItems.length > 1;
       _amountCtrl.text = CurrencyFormatter.format(
-        picked.totalAmount,
+        res.actualAmount,
         withSymbol: false,
       );
       if (_noteCtrl.text.trim().isEmpty) {
@@ -155,7 +185,22 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
     if (widget.existing == null &&
         _selectedTemplate != null &&
         _splitTemplatePerItem &&
-        _selectedTemplate!.items.length > 1) {
+        ((_adjustedTemplateItems?.length ?? _selectedTemplate!.items.length) >
+            1)) {
+      List<TemplateItemInput>? overrideItems = _adjustedTemplateItems;
+      final currentItemsTotal = overrideItems != null
+          ? overrideItems.fold<int>(0, (s, i) => s + i.amount)
+          : _selectedTemplate!.totalAmount;
+      if (amount > 0 && amount != currentItemsTotal) {
+        overrideItems = TemplateAdjustmentHelper.adjustTemplateItems(
+          _selectedTemplate!.items,
+          actualTotal: amount,
+          mode: TemplateAdjustmentHelper.defaultModeFor(
+            templateTotal: _selectedTemplate!.totalAmount,
+            actualTotal: amount,
+          ),
+        );
+      }
       final ids = await ref
           .read(templateActionsProvider)
           .createDebtsFromTemplate(
@@ -169,6 +214,7 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
             pocketId: _affectWallet ? _pocketId : null,
             splitPerItem: true,
             extraNote: '',
+            overrideItems: overrideItems,
           );
       AppHaptics.medium(ref.read(settingsProvider).hapticsEnabled);
       if (mounted) {
@@ -307,7 +353,9 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Paket: ${_selectedTemplate!.template.name} (${CurrencyFormatter.format(_selectedTemplate!.totalAmount)})',
+                              _adjustedTemplateItems != null
+                                  ? 'Paket: ${_selectedTemplate!.template.name} (${CurrencyFormatter.format(_adjustedTemplateItems!.fold<int>(0, (s, i) => s + i.amount))} • disesuaikan)'
+                                  : 'Paket: ${_selectedTemplate!.template.name} (${CurrencyFormatter.format(_selectedTemplate!.totalAmount)})',
                               style: tt.labelLarge,
                             ),
                           ),
@@ -324,17 +372,21 @@ class _DebtFormSheetState extends ConsumerState<DebtFormSheet> {
                             tooltip: 'Batalkan paket',
                             visualDensity: VisualDensity.compact,
                             icon: const Icon(Icons.close_rounded, size: 18),
-                            onPressed: () =>
-                                setState(() => _selectedTemplate = null),
+                            onPressed: () => setState(() {
+                              _selectedTemplate = null;
+                              _adjustedTemplateItems = null;
+                            }),
                           ),
                         ],
                       ),
-                      if (_selectedTemplate!.items.length > 1)
+                      if ((_adjustedTemplateItems?.length ??
+                              _selectedTemplate!.items.length) >
+                          1)
                         SwitchListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           title: Text(
-                            'Pisah jadi ${_selectedTemplate!.items.length} catatan hutang per item',
+                            'Pisah jadi ${_adjustedTemplateItems?.length ?? _selectedTemplate!.items.length} catatan hutang per item',
                           ),
                           subtitle: const Text(
                             'Memudahkan pelunasan sebagian nanti via Bayar Sekaligus',

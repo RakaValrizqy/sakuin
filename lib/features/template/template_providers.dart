@@ -80,6 +80,7 @@ class TemplateActions {
     String? attachmentPath,
     String? externalRef,
     String note = '',
+    List<TemplateItemInput>? overrideItems,
   }) async {
     final ids = await _db.applyTemplateToTrustFund(
       templateId: templateId,
@@ -89,6 +90,7 @@ class TemplateActions {
       attachmentPath: attachmentPath,
       externalRef: externalRef,
       note: note,
+      overrideItems: overrideItems,
     );
     _bumpRevision();
     return ids;
@@ -105,6 +107,7 @@ class TemplateActions {
     int? pocketId,
     required bool splitPerItem,
     String extraNote = '',
+    List<TemplateItemInput>? overrideItems,
   }) async {
     final ids = await _db.createDebtsFromTemplate(
       templateId: templateId,
@@ -117,6 +120,7 @@ class TemplateActions {
       pocketId: pocketId,
       splitPerItem: splitPerItem,
       extraNote: extraNote,
+      overrideItems: overrideItems,
     );
     _bumpRevision();
 

@@ -14,6 +14,7 @@ import 'package:sakuin/core/widgets/amount_text.dart';
 import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/debt/debt_providers.dart';
+import 'package:sakuin/features/template/template_apply_sheet.dart';
 import 'package:sakuin/features/template/template_picker_sheet.dart';
 import 'package:sakuin/features/template/template_providers.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
@@ -109,6 +110,28 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
       subtitle: 'Pilih paket untuk mengisi daftar item Split Bill otomatis.',
     );
     if (picked == null || !mounted) return;
+
+    final wallets =
+        ref.read(walletsWithBalancesProvider).valueOrNull ?? const [];
+    final initialWId =
+        widget.initialWalletId ??
+        picked.template.defaultWalletId ??
+        (wallets.isNotEmpty ? wallets.first.wallet.id : 0);
+    final res = await showApplyTemplateSheet(
+      context,
+      template: picked,
+      wallets: wallets,
+      initialWalletId: initialWId,
+      initialActualAmount:
+          (widget.expectedTotal != null && widget.expectedTotal! > 0)
+          ? widget.expectedTotal!
+          : picked.totalAmount,
+      showWalletPicker: false,
+      showCustomizeButton: false,
+      primaryLabel: 'Muat ke Split Bill',
+    );
+    if (res == null || !mounted) return;
+
     AppHaptics.selection(ref.read(settingsProvider).hapticsEnabled);
     await ref
         .read(templateActionsProvider)
@@ -116,7 +139,7 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
     if (!mounted) return;
 
     final loaded = <SplitBillItem>[
-      for (final it in picked.items)
+      for (final it in res.adjustedItems)
         SplitBillItem(
           id: 'item_${_nextIdCounter++}',
           name: it.quantity > 1
@@ -132,7 +155,9 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          '${loaded.length} item dimuat dari paket "${picked.template.name}"',
+          res.wasAdjusted
+              ? '${loaded.length} item disesuaikan & dimuat (${CurrencyFormatter.format(res.actualAmount)})'
+              : '${loaded.length} item dimuat dari paket "${picked.template.name}"',
         ),
       ),
     );
