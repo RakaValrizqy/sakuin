@@ -147,14 +147,26 @@ class _TemplatePickerSheet extends ConsumerWidget {
                         filterType: filterType,
                       );
                       final isExactMatch = score >= 2;
-                      final isMerchantMatch = score == 1;
+                      final isNearMatch =
+                          !isExactMatch &&
+                          TemplateMatcher.isNearAmountMatch(item, targetAmount);
+                      final isMerchantMatch =
+                          !isExactMatch &&
+                          !isNearMatch &&
+                          TemplateMatcher.isMerchantMatch(item, merchantHint);
+                      final delta = targetAmount != null
+                          ? targetAmount! - item.totalAmount
+                          : 0;
 
                       return NeobankCard(
                         radius: 16,
                         padding: const EdgeInsets.all(14),
                         borderColor: isExactMatch
                             ? accent.withValues(alpha: 0.55)
-                            : null,
+                            : (isNearMatch
+                                  ? AppColors.warning(context)
+                                        .withValues(alpha: 0.45)
+                                  : null),
                         onTap: () => Navigator.pop(context, item),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -189,6 +201,13 @@ class _TemplatePickerSheet extends ConsumerWidget {
                                 if (isExactMatch) ...[
                                   const SizedBox(width: 6),
                                   const NeobankStatusPill(label: 'Cocok'),
+                                ] else if (isNearMatch) ...[
+                                  const SizedBox(width: 6),
+                                  NeobankStatusPill(
+                                    label:
+                                        'Mirip ${CurrencyFormatter.formatSigned(delta)}',
+                                    color: AppColors.warning(context),
+                                  ),
                                 ] else if (isMerchantMatch) ...[
                                   const SizedBox(width: 6),
                                   NeobankStatusPill(

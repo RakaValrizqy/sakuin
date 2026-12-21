@@ -314,269 +314,405 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       endMillis: range.endMillis,
       startDayKey: period.startDayKey,
       endDayKey: period.endDayKey,
+      includeExpenses: true,
     );
     if (!mounted) return;
+
+    // Ringkas tujuan pindah keluar (mis. Lifestyle -100 rb, Saldo Bebas -99,5 rb)
+    final outByTarget = <String, int>{};
+    for (final ev in events) {
+      if (ev.kind == 'allocation_out') {
+        final label =
+            (ev.targetOrSourceName ?? ev.title.replaceFirst('Ke ', '')).trim();
+        outByTarget[label] = (outByTarget[label] ?? 0) + ev.amount.abs();
+      }
+    }
+    final sortedOutTargets = outByTarget.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    final allocCount = events.where((e) => e.kind != 'expense').length;
+    final expenseCount = events.where((e) => e.kind == 'expense').length;
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (ctx) {
-        final tt = Theme.of(ctx).textTheme;
-        final muted = AppColors.textMuted(ctx);
-        final border = AppColors.border(ctx);
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.68,
-          maxChildSize: 0.92,
-          builder: (ctx, scrollCtrl) => Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+        var activeTab = 'all'; // 'all' | 'alloc' | 'expense'
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final tt = Theme.of(ctx).textTheme;
+            final muted = AppColors.textMuted(ctx);
+            final border = AppColors.border(ctx);
+            final incomeColor = AppColors.income(ctx);
+            final expenseColor = AppColors.expense(ctx);
+            final warningColor = AppColors.warning(ctx);
+
+            final filtered = switch (activeTab) {
+              'alloc' => events.where((e) => e.kind != 'expense').toList(),
+              'expense' => events.where((e) => e.kind == 'expense').toList(),
+              _ => events,
+            };
+
+            Widget metricTile({
+              required String label,
+              required String value,
+              required Color valueColor,
+              String? sub,
+            }) {
+              return Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceSubtle(ctx),
+                  borderRadius: BorderRadius.circular(14),
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        CategoryIconBadge(
-                          iconKey: item.icon,
-                          colorValue: item.color,
-                          size: 42,
-                          iconSize: 20,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item.pocketName,
-                                style: tt.titleLarge,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${events.length} aktivitas • ${period.label}',
-                                style: tt.bodySmall?.copyWith(color: muted),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          CurrencyFormatter.formatSigned(item.netInflow),
-                          style: tt.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: item.netInflow >= 0
-                                ? AppColors.income(ctx)
-                                : AppColors.expense(ctx),
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ],
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tt.labelSmall?.copyWith(color: muted),
                     ),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
+                    const SizedBox(height: 3),
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tt.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: valueColor,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceSubtle(ctx),
-                        borderRadius: BorderRadius.circular(14),
+                    ),
+                    if (sub != null && sub.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tt.labelSmall?.copyWith(
+                          fontSize: 10.5,
+                          color: AppColors.textSubtle(ctx),
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Total masuk',
-                                  style: tt.labelSmall?.copyWith(color: muted),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  CurrencyFormatter.format(item.totalInflow),
-                                  style: tt.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.income(ctx),
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                              ],
+                    ],
+                  ],
+                ),
+              );
+            }
+
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.78,
+              maxChildSize: 0.94,
+              builder: (ctx, scrollCtrl) => Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            CategoryIconBadge(
+                              iconKey: item.icon,
+                              colorValue: item.color,
+                              size: 42,
+                              iconSize: 20,
                             ),
-                          ),
-                          if (item.allocationOut > 0)
+                            const SizedBox(width: 12),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'Tarik / keluar',
-                                    style: tt.labelSmall?.copyWith(
-                                      color: muted,
-                                    ),
+                                    item.pocketName,
+                                    style: tt.titleLarge,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    '-${CurrencyFormatter.format(item.allocationOut)}',
-                                    style: tt.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.expense(ctx),
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
+                                    '${events.length} aktivitas • ${period.label}',
+                                    style: tt.bodySmall?.copyWith(color: muted),
                                   ),
                                 ],
                               ),
                             ),
-                          Expanded(
-                            child: Column(
+                            const SizedBox(width: 8),
+                            Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Text(
-                                  'Neto masuk',
-                                  style: tt.labelSmall?.copyWith(color: muted),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  CurrencyFormatter.formatSigned(
-                                    item.netInflow,
-                                  ),
-                                  style: tt.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                    color: item.netInflow >= 0
-                                        ? AppColors.income(ctx)
-                                        : AppColors.expense(ctx),
+                                  CurrencyFormatter.format(item.currentBalance),
+                                  style: tt.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: item.currentBalance >= 0
+                                        ? AppColors.textPrimary(ctx)
+                                        : expenseColor,
                                     fontFeatures: const [
                                       FontFeature.tabularFigures(),
                                     ],
                                   ),
                                 ),
+                                Text(
+                                  'Sisa saldo pos',
+                                  style: tt.labelSmall?.copyWith(color: muted),
+                                ),
                               ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        // Grid 2x2: Jatah Bersih (Neto), Terpakai Belanja, Pindah Pos Lain, Saldo Awal/Perubahan
+                        Row(
+                          children: [
+                            Expanded(
+                              child: metricTile(
+                                label: 'Jatah bersih (neto)',
+                                value: CurrencyFormatter.formatSigned(
+                                  item.netInflow,
+                                ),
+                                valueColor: item.netInflow >= 0
+                                    ? incomeColor
+                                    : expenseColor,
+                                sub: item.allocationOut > 0
+                                    ? 'Masuk ${CurrencyFormatter.formatCompact(item.totalInflow)}'
+                                    : (item.directIncome > 0
+                                          ? 'Langsung ${CurrencyFormatter.formatCompact(item.directIncome)}'
+                                          : 'Alokasi masuk'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: metricTile(
+                                label: 'Terpakai belanja',
+                                value: item.periodExpense > 0
+                                    ? '-${CurrencyFormatter.format(item.periodExpense)}'
+                                    : 'Rp 0',
+                                valueColor: item.periodExpense > 0
+                                    ? expenseColor
+                                    : muted,
+                                sub: '${item.expenseCount}x transaksi',
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: metricTile(
+                                label: 'Pindah pos lain',
+                                value: item.allocationOut > 0
+                                    ? '-${CurrencyFormatter.format(item.allocationOut)}'
+                                    : 'Rp 0',
+                                valueColor: item.allocationOut > 0
+                                    ? warningColor
+                                    : muted,
+                                sub: item.allocationOut > 0
+                                    ? 'Bukan belanja'
+                                    : 'Tidak ada pindah',
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: metricTile(
+                                label: 'Saldo awal periode',
+                                value: CurrencyFormatter.format(
+                                  item.openingBalance,
+                                ),
+                                valueColor: AppColors.textPrimary(ctx),
+                                sub:
+                                    'Perubahan ${CurrencyFormatter.formatSigned(item.periodNetChange)}',
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (activeTab != 'expense' &&
+                            sortedOutTargets.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.warningContainer(ctx),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: warningColor.withValues(alpha: 0.25),
+                              ),
+                            ),
+                            child: Text(
+                              'Pindah keluar ke: ${sortedOutTargets.take(4).map((e) => '${e.key} (-${CurrencyFormatter.formatCompact(e.value)})').join(' • ')}',
+                              style: tt.labelSmall?.copyWith(
+                                color: AppColors.textPrimary(ctx),
+                                height: 1.35,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
                             ),
                           ),
                         ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Divider(height: 1, color: border),
-              Expanded(
-                child: events.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
+                        const SizedBox(height: 12),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
                             children: [
-                              Icon(
-                                Icons.inbox_outlined,
-                                size: 32,
-                                color: muted,
+                              ChoiceChip(
+                                label: Text('Semua (${events.length})'),
+                                selected: activeTab == 'all',
+                                onSelected: (_) =>
+                                    setModalState(() => activeTab = 'all'),
                               ),
-                              const SizedBox(height: 10),
-                              Text(
-                                'Belum ada alokasi atau pemasukan langsung ke pos ini pada periode ini',
-                                textAlign: TextAlign.center,
-                                style: tt.bodySmall?.copyWith(color: muted),
+                              const SizedBox(width: 8),
+                              ChoiceChip(
+                                label: Text('Alokasi & Pindah ($allocCount)'),
+                                selected: activeTab == 'alloc',
+                                onSelected: (_) =>
+                                    setModalState(() => activeTab = 'alloc'),
+                              ),
+                              const SizedBox(width: 8),
+                              ChoiceChip(
+                                label: Text('Belanja ($expenseCount)'),
+                                selected: activeTab == 'expense',
+                                onSelected: (_) =>
+                                    setModalState(() => activeTab = 'expense'),
                               ),
                             ],
                           ),
                         ),
-                      )
-                    : ListView.separated(
-                        controller: scrollCtrl,
-                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                        itemCount: events.length,
-                        separatorBuilder: (_, _) =>
-                            Divider(height: 1, indent: 50, color: border),
-                        itemBuilder: (_, idx) {
-                          final ev = events[idx];
-                          final dt = DateTime.fromMillisecondsSinceEpoch(
-                            ev.timestamp,
-                          );
-                          final isPositive = ev.amount >= 0;
-                          final color = isPositive
-                              ? AppColors.income(ctx)
-                              : AppColors.expense(ctx);
-                          final IconData icon;
-                          if (ev.kind == 'direct_income') {
-                            icon = Icons.add_circle_outline_rounded;
-                          } else if (ev.kind == 'allocation_out') {
-                            icon = Icons.north_east_rounded;
-                          } else {
-                            icon = Icons.south_west_rounded;
-                          }
-
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Container(
-                                  width: 38,
-                                  height: 38,
-                                  decoration: BoxDecoration(
-                                    color: color.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(12),
+                      ],
+                    ),
+                  ),
+                  Divider(height: 1, color: border),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.inbox_outlined,
+                                    size: 32,
+                                    color: muted,
                                   ),
-                                  child: Icon(icon, size: 18, color: color),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(ev.title, style: tt.titleSmall),
-                                      if (ev.subtitle.isNotEmpty) ...[
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          ev.subtitle,
-                                          style: tt.bodySmall?.copyWith(
-                                            color: muted,
-                                          ),
-                                        ),
-                                      ],
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        '${AppDateUtils.formatDayDate(dt)} • ${AppDateUtils.formatTime(dt)}',
-                                        style: tt.labelSmall?.copyWith(
-                                          color: AppColors.textSubtle(ctx),
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    activeTab == 'expense'
+                                        ? 'Belum ada pengeluaran belanja dari pos ini pada periode ini'
+                                        : 'Belum ada aktivitas pada kategori ini di periode ini',
+                                    textAlign: TextAlign.center,
+                                    style: tt.bodySmall?.copyWith(color: muted),
                                   ),
-                                ),
-                                const SizedBox(width: 10),
-                                Text(
-                                  CurrencyFormatter.formatSigned(ev.amount),
-                                  style: tt.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                    color: color,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          );
-                        },
-                      ),
+                          )
+                        : ListView.separated(
+                            controller: scrollCtrl,
+                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                            itemCount: filtered.length,
+                            separatorBuilder: (_, _) =>
+                                Divider(height: 1, indent: 50, color: border),
+                            itemBuilder: (_, idx) {
+                              final ev = filtered[idx];
+                              final dt = DateTime.fromMillisecondsSinceEpoch(
+                                ev.timestamp,
+                              );
+                              final Color color;
+                              final IconData icon;
+                              if (ev.kind == 'direct_income') {
+                                icon = Icons.add_circle_outline_rounded;
+                                color = incomeColor;
+                              } else if (ev.kind == 'allocation_in') {
+                                icon = Icons.south_west_rounded;
+                                color = incomeColor;
+                              } else if (ev.kind == 'allocation_out') {
+                                icon = Icons.north_east_rounded;
+                                color = warningColor;
+                              } else {
+                                icon = Icons.shopping_bag_outlined;
+                                color = expenseColor;
+                              }
+
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      width: 38,
+                                      height: 38,
+                                      decoration: BoxDecoration(
+                                        color: color.withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Icon(icon, size: 18, color: color),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(ev.title, style: tt.titleSmall),
+                                          if (ev.subtitle.isNotEmpty) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              ev.subtitle,
+                                              style: tt.bodySmall?.copyWith(
+                                                color: muted,
+                                              ),
+                                            ),
+                                          ],
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            '${AppDateUtils.formatDayDate(dt)} • ${AppDateUtils.formatTime(dt)}',
+                                            style: tt.labelSmall?.copyWith(
+                                              color: AppColors.textSubtle(ctx),
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Text(
+                                      CurrencyFormatter.formatSigned(ev.amount),
+                                      style: tt.titleSmall?.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                        color: color,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
@@ -1834,23 +1970,25 @@ class _PocketInflowReportSection extends StatelessWidget {
     final muted = AppColors.textMuted(context);
     final incomeColor = AppColors.income(context);
     final expenseColor = AppColors.expense(context);
+    final warningColor = AppColors.warning(context);
 
     final totalAllInflow = items.fold<int>(0, (s, e) => s + e.totalInflow);
     final totalAllOutflow = items.fold<int>(0, (s, e) => s + e.allocationOut);
     final totalAllNet = totalAllInflow - totalAllOutflow;
-    final maxInflow = items.fold<int>(
+    final totalAllExpense = items.fold<int>(0, (s, e) => s + e.periodExpense);
+    final maxNet = items.fold<int>(
       0,
-      (m, e) => e.totalInflow > m ? e.totalInflow : m,
+      (m, e) => e.netInflow > m ? e.netInflow : m,
     );
     final barDenom = periodIncome > 0
         ? periodIncome
-        : (maxInflow > 0 ? maxInflow : 1);
+        : (maxNet > 0 ? maxNet : 1);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const NeobankSectionHeader(
-          title: 'Dana Masuk ke Pos Budget',
+          title: 'Alur Dana Pos Budget',
           trailingLabel: 'Ketuk rincian',
         ),
         NeobankCard(
@@ -1874,17 +2012,19 @@ class _PocketInflowReportSection extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Total masuk pos',
+                            'Jatah bersih pos',
                             style: tt.labelSmall?.copyWith(color: muted),
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            CurrencyFormatter.format(totalAllInflow),
+                            CurrencyFormatter.formatSigned(totalAllNet),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: tt.titleSmall?.copyWith(
                               fontWeight: FontWeight.w600,
-                              color: totalAllInflow > 0
+                              color: totalAllNet >= 0
                                   ? incomeColor
-                                  : AppColors.textPrimary(context),
+                                  : expenseColor,
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
                               ],
@@ -1899,15 +2039,17 @@ class _PocketInflowReportSection extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Tarik / keluar',
+                              'Pindah pos lain',
                               style: tt.labelSmall?.copyWith(color: muted),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               '-${CurrencyFormatter.formatCompact(totalAllOutflow)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: tt.titleSmall?.copyWith(
                                 fontWeight: FontWeight.w600,
-                                color: expenseColor,
+                                color: warningColor,
                                 fontFeatures: const [
                                   FontFeature.tabularFigures(),
                                 ],
@@ -1921,21 +2063,19 @@ class _PocketInflowReportSection extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Text(
-                            periodIncome > 0
-                                ? '${((totalAllInflow / periodIncome) * 100).clamp(0, 999).toStringAsFixed(0)}% pemasukan'
-                                : 'Neto masuk',
+                            'Terpakai belanja',
                             style: tt.labelSmall?.copyWith(color: muted),
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Neto ${CurrencyFormatter.formatSigned(totalAllNet)}',
+                            totalAllExpense > 0
+                                ? '-${CurrencyFormatter.formatCompact(totalAllExpense)}'
+                                : 'Rp 0',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: tt.labelMedium?.copyWith(
+                            style: tt.titleSmall?.copyWith(
                               fontWeight: FontWeight.w600,
-                              color: totalAllNet >= 0
-                                  ? incomeColor
-                                  : expenseColor,
+                              color: totalAllExpense > 0 ? expenseColor : muted,
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
                               ],
@@ -1958,18 +2098,18 @@ class _PocketInflowReportSection extends StatelessWidget {
                 Builder(
                   builder: (context) {
                     final item = items[i];
-                    final pctOfIncome = periodIncome > 0
-                        ? (item.totalInflow / periodIncome) * 100
+                    final netPositive = item.netInflow > 0 ? item.netInflow : 0;
+                    final pctOfIncome = periodIncome > 0 && netPositive > 0
+                        ? (netPositive / periodIncome) * 100
                         : null;
-                    final ratio = (item.totalInflow / barDenom).clamp(0.0, 1.0);
+                    final ratio = (netPositive / barDenom).clamp(0.0, 1.0);
                     final subParts = <String>[
+                      if (item.periodExpense > 0)
+                        'Belanja -${CurrencyFormatter.formatCompact(item.periodExpense)}',
                       if (item.allocationOut > 0)
-                        'Tarik/Keluar -${CurrencyFormatter.formatCompact(item.allocationOut)}',
-                      'Neto ${CurrencyFormatter.formatSigned(item.netInflow)}',
-                      if (item.allocationOut == 0 &&
-                          item.allocationIn > 0 &&
-                          item.directIncome > 0)
-                        'Alokasi ${CurrencyFormatter.formatCompact(item.allocationIn)} + Langsung ${CurrencyFormatter.formatCompact(item.directIncome)}',
+                        'Pindah -${CurrencyFormatter.formatCompact(item.allocationOut)}',
+                      if (item.periodExpense == 0 && item.allocationOut == 0)
+                        'Belum ada belanja',
                     ];
 
                     return InkWell(
@@ -2003,8 +2143,7 @@ class _PocketInflowReportSection extends StatelessWidget {
                                               overflow: TextOverflow.ellipsis,
                                             ),
                                           ),
-                                          if (pctOfIncome != null &&
-                                              item.totalInflow > 0) ...[
+                                          if (pctOfIncome != null) ...[
                                             const SizedBox(width: 6),
                                             NeobankStatusPill(
                                               label:
@@ -2034,14 +2173,18 @@ class _PocketInflowReportSection extends StatelessWidget {
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
                                     Text(
-                                      item.totalInflow > 0
-                                          ? '+${CurrencyFormatter.formatCompact(item.totalInflow)}'
+                                      item.netInflow != 0
+                                          ? CurrencyFormatter.formatSigned(
+                                              item.netInflow,
+                                            )
                                           : 'Rp 0',
                                       style: tt.titleSmall?.copyWith(
                                         fontWeight: FontWeight.w600,
-                                        color: item.totalInflow > 0
+                                        color: item.netInflow > 0
                                             ? incomeColor
-                                            : muted,
+                                            : (item.netInflow < 0
+                                                  ? warningColor
+                                                  : muted),
                                         fontFeatures: const [
                                           FontFeature.tabularFigures(),
                                         ],
@@ -2049,9 +2192,7 @@ class _PocketInflowReportSection extends StatelessWidget {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      item.entryCount > 0
-                                          ? '${item.entryCount} aktivitas'
-                                          : 'Saldo ${CurrencyFormatter.formatCompact(item.currentBalance)}',
+                                      'Sisa ${CurrencyFormatter.formatCompact(item.currentBalance)}',
                                       style: tt.labelSmall?.copyWith(
                                         color: muted,
                                         fontFeatures: const [

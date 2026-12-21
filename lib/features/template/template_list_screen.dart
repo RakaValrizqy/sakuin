@@ -8,8 +8,10 @@ import 'package:sakuin/core/utils/haptics.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
 import 'package:sakuin/core/widgets/empty_state.dart';
 import 'package:sakuin/core/widgets/neobank_components.dart';
+import 'package:sakuin/features/template/template_apply_sheet.dart';
 import 'package:sakuin/features/template/template_form_sheet.dart';
 import 'package:sakuin/features/template/template_providers.dart';
+import 'package:sakuin/features/transaction/split_transaction_sheet.dart';
 import 'package:sakuin/features/wallet/wallet_providers.dart';
 
 /// Layar manajemen & eksekusi 1-ketuk Paket Transaksi Multi-Item.
@@ -36,104 +38,49 @@ class TemplateListScreen extends ConsumerWidget {
         ? item.template.defaultWalletId!
         : wallets.first.wallet.id;
 
-    final confirmed = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final tt = Theme.of(ctx).textTheme;
-          return SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  NeobankSheetHeader(
-                    title: 'Catat "${item.template.name}"',
-                    subtitle:
-                        '${item.items.length} item (${item.totalQuantity} qty) • Total ${CurrencyFormatter.format(item.totalAmount)}',
-                    padding: const EdgeInsets.only(bottom: 14),
-                  ),
-                  NeobankGroupedCard(
-                    radius: 16,
-                    children: [
-                      for (final it in item.items)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 11,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  it.quantity > 1
-                                      ? '${it.itemName} (${it.quantity}x @${CurrencyFormatter.formatCompact(it.unitPrice)})'
-                                      : it.itemName,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: tt.bodyMedium,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              AmountText(
-                                amount: it.amount,
-                                type: item.template.type,
-                                style: tt.labelLarge?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<int>(
-                    initialValue: walletId,
-                    decoration: const InputDecoration(
-                      labelText: 'Dompet / Saku',
-                    ),
-                    items: [
-                      for (final wb in wallets)
-                        DropdownMenuItem(
-                          value: wb.wallet.id,
-                          child: Text(wb.wallet.name),
-                        ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setModalState(() => walletId = v);
-                    },
-                  ),
-                  const SizedBox(height: 18),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      icon: const Icon(Icons.bolt_rounded, size: 19),
-                      label: Text(
-                        'Catat Sekarang • ${CurrencyFormatter.format(item.totalAmount)}',
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
+    final res = await showApplyTemplateSheet(
+      context,
+      template: item,
+      wallets: wallets,
+      initialWalletId: walletId,
+      initialActualAmount: item.totalAmount,
+      primaryLabel: 'Catat',
+      customizeLabel: 'Edit Item',
     );
+    if (res == null || !context.mounted) return;
 
-    if (confirmed != true || !context.mounted) return;
+    if (res.action == 'customize') {
+      await ref
+          .read(templateActionsProvider)
+          .markTemplateUsed(item.template.id);
+      if (!context.mounted) return;
+      await showSplitNewTransactionSheet(
+        context,
+        totalAmount: res.actualAmount,
+        walletId: res.walletId,
+        occurredAt: DateTime.now(),
+        merchantName: item.template.merchantName ?? item.template.name,
+        type: item.template.type,
+        initialTemplate: item,
+      );
+      return;
+    }
+
     await ref
         .read(templateActionsProvider)
-        .applyTemplate(templateId: item.template.id, walletId: walletId);
+        .applyTemplate(
+          templateId: item.template.id,
+          walletId: res.walletId,
+          overrideItems: res.wasAdjusted ? res.adjustedItems : null,
+        );
     AppHaptics.medium(ref.read(settingsProvider).hapticsEnabled);
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Paket "${item.template.name}" (${CurrencyFormatter.format(item.totalAmount)}) berhasil dicatat',
+            res.wasAdjusted
+                ? 'Paket "${item.template.name}" disesuaikan & dicatat (${CurrencyFormatter.format(res.actualAmount)})'
+                : 'Paket "${item.template.name}" (${CurrencyFormatter.format(item.totalAmount)}) berhasil dicatat',
           ),
         ),
       );

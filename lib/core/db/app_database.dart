@@ -615,6 +615,9 @@ class PocketInflowSummary {
     required this.allocationOut,
     required this.entryCount,
     required this.currentBalance,
+    this.periodExpense = 0,
+    this.expenseCount = 0,
+    this.openingBalance = 0,
   });
 
   final int pocketId;
@@ -626,9 +629,14 @@ class PocketInflowSummary {
   final int allocationOut;
   final int entryCount;
   final int currentBalance;
+  final int periodExpense;
+  final int expenseCount;
+  final int openingBalance;
 
   int get totalInflow => allocationIn + directIncome;
   int get netInflow => allocationIn + directIncome - allocationOut;
+  int get periodNetChange => netInflow - periodExpense;
+  int get totalActivityCount => entryCount + expenseCount;
 }
 
 class PocketInflowEvent {
@@ -638,16 +646,20 @@ class PocketInflowEvent {
     required this.subtitle,
     required this.amount,
     required this.timestamp,
+    this.targetOrSourceName,
   });
 
-  /// 'allocation_in' | 'allocation_out' | 'direct_income'
+  /// 'allocation_in' | 'allocation_out' | 'direct_income' | 'expense'
   final String kind;
   final String title;
   final String subtitle;
 
-  /// Positif untuk dana masuk, negatif untuk penarikan / pindah keluar dari pos.
+  /// Positif untuk dana masuk, negatif untuk pindah pos keluar / belanja pengeluaran.
   final int amount;
   final int timestamp;
+
+  /// Nama pos/sumber tujuan (mis. 'Lifestyle', 'Saldo Bebas') untuk ringkasan pindah pos.
+  final String? targetOrSourceName;
 }
 
 class MonthlyPocketInflowPoint {
@@ -3685,6 +3697,56 @@ FROM wallet_pockets p
         ),
     };
 
+    final expenseRows = await customSelect(
+      '''
+      SELECT pocket_id AS pid, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS cnt
+      FROM transactions
+      WHERE type = 'expense' AND pocket_id IS NOT NULL AND day_key >= ? AND day_key <= ?
+      GROUP BY pocket_id
+      ''',
+      variables: [Variable.withInt(startDayKey), Variable.withInt(endDayKey)],
+    ).get();
+    final expenseMap = <int, ({int total, int cnt})>{
+      for (final r in expenseRows)
+        r.read<int>('pid'): (
+          total: r.read<int>('total'),
+          cnt: r.read<int>('cnt'),
+        ),
+    };
+
+    // Saldo awal periode (carry-over sebelum startMillis / startDayKey)
+    final openingRows = await customSelect(
+      '''
+      SELECT
+        p.id AS pid,
+        COALESCE((SELECT SUM(pa.amount) FROM pocket_allocations pa WHERE pa.to_pocket_id = p.id AND pa.created_at < ?), 0)
+        - COALESCE((SELECT SUM(pa.amount) FROM pocket_allocations pa WHERE pa.from_pocket_id = p.id AND pa.created_at < ?), 0)
+        + COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.pocket_id = p.id AND t.type = 'income' AND t.day_key < ?), 0)
+        - COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.pocket_id = p.id AND t.type = 'expense' AND t.day_key < ?), 0)
+        - COALESCE((SELECT SUM(t.amount + t.fee) FROM transactions t WHERE t.pocket_id = p.id AND t.type = 'transfer' AND t.day_key < ?), 0)
+        + COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.to_pocket_id = p.id AND t.type = 'transfer' AND t.day_key < ?), 0)
+        + COALESCE((SELECT SUM(CASE WHEN d.direction = 'i_owe' THEN d.principal ELSE -d.principal END) FROM debts d WHERE d.pocket_id = p.id AND d.created_at < ?), 0)
+        + COALESCE((SELECT SUM(CASE WHEN d.direction = 'they_owe' THEN dp.amount ELSE -dp.amount END) FROM debt_payments dp INNER JOIN debts d ON d.id = dp.debt_id WHERE dp.pocket_id = p.id AND dp.paid_at < ?), 0)
+        AS opening_balance
+      FROM wallet_pockets p
+      WHERE p.is_archived = 0
+      ''',
+      variables: [
+        Variable.withInt(startMillis),
+        Variable.withInt(startMillis),
+        Variable.withInt(startDayKey),
+        Variable.withInt(startDayKey),
+        Variable.withInt(startDayKey),
+        Variable.withInt(startDayKey),
+        Variable.withInt(startMillis),
+        Variable.withInt(startMillis),
+      ],
+    ).get();
+    final openingMap = <int, int>{
+      for (final r in openingRows)
+        r.read<int>('pid'): r.read<int>('opening_balance'),
+    };
+
     final sortOrderById = <int, int>{};
     final result = <PocketInflowSummary>[];
     for (final pwb in activePockets) {
@@ -3693,6 +3755,7 @@ FROM wallet_pockets p
       final aIn = allocInMap[p.id];
       final aOut = allocOutMap[p.id];
       final dIn = directInMap[p.id];
+      final exp = expenseMap[p.id];
       result.add(
         PocketInflowSummary(
           pocketId: p.id,
@@ -3704,6 +3767,9 @@ FROM wallet_pockets p
           allocationOut: aOut?.total ?? 0,
           entryCount: (aIn?.cnt ?? 0) + (aOut?.cnt ?? 0) + (dIn?.cnt ?? 0),
           currentBalance: pwb.balance,
+          periodExpense: exp?.total ?? 0,
+          expenseCount: exp?.cnt ?? 0,
+          openingBalance: openingMap[p.id] ?? 0,
         ),
       );
     }
@@ -3720,14 +3786,16 @@ FROM wallet_pockets p
     return result;
   }
 
-  /// Rincian kronologis (terbaru di atas) seluruh dana masuk/keluar suatu Pos Budget
-  /// pada periode tertentu (alokasi masuk, alokasi keluar, dan pemasukan langsung).
+  /// Rincian kronologis (terbaru di atas) seluruh aktivitas suatu Pos Budget
+  /// pada periode tertentu (alokasi masuk, pindah pos keluar, pemasukan langsung,
+  /// dan opsional pengeluaran belanja bila [includeExpenses] = true).
   Future<List<PocketInflowEvent>> getPocketInflowEvents({
     required int pocketId,
     required int startMillis,
     required int endMillis,
     required int startDayKey,
     required int endDayKey,
+    bool includeExpenses = false,
   }) async {
     final events = <PocketInflowEvent>[];
 
@@ -3771,17 +3839,24 @@ FROM wallet_pockets p
             subtitle: note.isNotEmpty ? note : 'Alokasi masuk ke pos',
             amount: amount,
             timestamp: createdAt,
+            targetOrSourceName: sourceName,
           ),
         );
       } else {
-        final targetName = r.readNullable<String>('to_name') ?? 'Saldo Bebas';
+        final rawToName = r.readNullable<String>('to_name');
+        final targetName = rawToName ?? 'Saldo Bebas';
         events.add(
           PocketInflowEvent(
             kind: 'allocation_out',
             title: 'Ke $targetName',
-            subtitle: note.isNotEmpty ? note : 'Pindah / tarik dana dari pos',
+            subtitle: note.isNotEmpty
+                ? note
+                : (rawToName == null
+                      ? 'Tarik ke Saldo Bebas'
+                      : 'Pindah ke pos lain'),
             amount: -amount,
             timestamp: createdAt,
+            targetOrSourceName: targetName,
           ),
         );
       }
@@ -3842,6 +3917,71 @@ FROM wallet_pockets p
           timestamp: r.read<int>('occurred_at'),
         ),
       );
+    }
+
+    if (includeExpenses) {
+      final expenseRows = await customSelect(
+        '''
+        SELECT
+          t.amount,
+          t.item_name,
+          t.merchant_name,
+          t.note,
+          t.occurred_at,
+          w.name AS wallet_name,
+          c.name AS cat_name
+        FROM transactions t
+        INNER JOIN wallets w ON w.id = t.wallet_id
+        LEFT JOIN categories c ON c.id = t.category_id
+        WHERE t.type = 'expense'
+          AND t.pocket_id = ?
+          AND t.day_key >= ?
+          AND t.day_key <= ?
+        ORDER BY t.occurred_at DESC, t.id DESC
+        ''',
+        variables: [
+          Variable.withInt(pocketId),
+          Variable.withInt(startDayKey),
+          Variable.withInt(endDayKey),
+        ],
+      ).get();
+
+      for (final r in expenseRows) {
+        final amount = r.read<int>('amount');
+        final itemName = r.readNullable<String>('item_name')?.trim();
+        final merchantName = r.readNullable<String>('merchant_name')?.trim();
+        final catName = r.readNullable<String>('cat_name')?.trim();
+        final walletName = r.read<String>('wallet_name').trim();
+        final title = (itemName != null && itemName.isNotEmpty)
+            ? itemName
+            : ((merchantName != null && merchantName.isNotEmpty)
+                  ? merchantName
+                  : ((catName != null && catName.isNotEmpty)
+                        ? catName
+                        : 'Belanja'));
+        final subParts = <String>[
+          if (merchantName != null &&
+              merchantName.isNotEmpty &&
+              merchantName.toLowerCase() != title.toLowerCase())
+            merchantName,
+          if (catName != null &&
+              catName.isNotEmpty &&
+              catName.toLowerCase() != title.toLowerCase())
+            catName,
+          if (walletName.isNotEmpty) walletName,
+        ];
+        events.add(
+          PocketInflowEvent(
+            kind: 'expense',
+            title: title,
+            subtitle: subParts.isNotEmpty
+                ? subParts.join(' • ')
+                : 'Belanja dari pos',
+            amount: -amount,
+            timestamp: r.read<int>('occurred_at'),
+          ),
+        );
+      }
     }
 
     events.sort((a, b) => b.timestamp.compareTo(a.timestamp));
@@ -6017,6 +6157,8 @@ FROM trust_funds tf
   }
 
   /// Terapkan Paket Transaksi Multi-Item ke riwayat transaksi secara atomik.
+  /// Jika [overrideItems] diisi (mis. hasil penyesuaian sekali pakai karena diskon/GoPay Coins/ongkir),
+  /// item tersebut yang disimpan tanpa mengubah isi paket permanen di database.
   Future<String> applyTransactionTemplate({
     required int templateId,
     required int walletId,
@@ -6024,6 +6166,7 @@ FROM trust_funds tf
     String? attachmentPath,
     String? externalRef,
     String? merchantNameOverride,
+    List<TemplateItemInput>? overrideItems,
   }) async {
     final tpl = await (select(
       transactionTemplates,
@@ -6031,15 +6174,48 @@ FROM trust_funds tf
     if (tpl == null) {
       throw StateError('Paket transaksi tidak ditemukan');
     }
-    final items =
-        await (select(transactionTemplateItems)
-              ..where((i) => i.templateId.equals(templateId))
-              ..orderBy([
-                (i) => OrderingTerm.asc(i.sortOrder),
-                (i) => OrderingTerm.asc(i.id),
-              ]))
-            .get();
-    if (items.isEmpty) {
+
+    final components = <SplitComponentInput>[];
+    if (overrideItems != null && overrideItems.isNotEmpty) {
+      for (final it in overrideItems) {
+        if (it.amount <= 0) continue;
+        components.add(
+          SplitComponentInput(
+            itemName: it.itemName,
+            quantity: it.quantity,
+            unitPrice: it.unitPrice,
+            amount: it.amount,
+            categoryId: it.categoryId,
+            pocketId: it.pocketId,
+            note: it.note.isNotEmpty ? it.note : tpl.note,
+          ),
+        );
+      }
+    } else {
+      final items =
+          await (select(transactionTemplateItems)
+                ..where((i) => i.templateId.equals(templateId))
+                ..orderBy([
+                  (i) => OrderingTerm.asc(i.sortOrder),
+                  (i) => OrderingTerm.asc(i.id),
+                ]))
+              .get();
+      for (final it in items) {
+        components.add(
+          SplitComponentInput(
+            itemName: it.itemName,
+            quantity: it.quantity,
+            unitPrice: it.unitPrice,
+            amount: it.amount,
+            categoryId: it.categoryId,
+            pocketId: it.pocketId,
+            note: it.note.isNotEmpty ? it.note : tpl.note,
+          ),
+        );
+      }
+    }
+
+    if (components.isEmpty) {
       throw StateError('Paket transaksi tidak memiliki item');
     }
 
@@ -6058,18 +6234,7 @@ FROM trust_funds tf
         merchantName: effectiveMerchant,
         attachmentPath: attachmentPath,
         externalRef: externalRef,
-        components: [
-          for (final it in items)
-            SplitComponentInput(
-              itemName: it.itemName,
-              quantity: it.quantity,
-              unitPrice: it.unitPrice,
-              amount: it.amount,
-              categoryId: it.categoryId,
-              pocketId: it.pocketId,
-              note: it.note.isNotEmpty ? it.note : tpl.note,
-            ),
-        ],
+        components: components,
       );
 
       await (update(

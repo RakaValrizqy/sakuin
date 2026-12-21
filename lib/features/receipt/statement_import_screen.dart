@@ -17,6 +17,7 @@ import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/amount_text.dart';
 import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/category/category_providers.dart';
+import 'package:sakuin/features/template/template_apply_sheet.dart';
 import 'package:sakuin/features/template/template_picker_sheet.dart';
 import 'package:sakuin/features/template/template_providers.dart';
 import 'package:sakuin/features/transaction/split_transaction_sheet.dart';
@@ -60,6 +61,7 @@ class _StatementReviewRow {
   bool autoFilledFromMemory;
   String? sourceBank;
   TransactionTemplateWithItems? attachedTemplate;
+  List<TemplateItemInput>? attachedAdjustedItems;
   _ImportRowStatus status;
   String note;
 
@@ -407,99 +409,32 @@ class _StatementImportScreenState extends ConsumerState<StatementImportScreen> {
         );
     if (chosen == null || !mounted) return;
 
-    final isExact = chosen.totalAmount == row.amount;
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      useSafeArea: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            NeobankSheetHeader(
-              title: 'Paket "${chosen.template.name}"',
-              subtitle:
-                  '${chosen.items.length} item (${chosen.totalQuantity} qty) • Total ${CurrencyFormatter.format(chosen.totalAmount)}',
-              padding: const EdgeInsets.fromLTRB(0, 4, 0, 12),
-            ),
-            if (!isExact) ...[
-              NeobankCard(
-                padding: const EdgeInsets.all(12),
-                radius: 14,
-                color: AppColors.warningContainer(ctx),
-                borderColor: AppColors.warning(ctx).withValues(alpha: 0.35),
-                child: Text(
-                  'Nominal mutasi (${CurrencyFormatter.format(row.amount)}) berbeda dengan total paket (${CurrencyFormatter.format(chosen.totalAmount)}). Pilih "Sesuaikan Item" untuk ubah rincian agar pas.',
-                  style: Theme.of(ctx).textTheme.bodySmall,
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            NeobankGroupedCard(
-              radius: 14,
-              children: [
-                for (final it in chosen.items)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            it.quantity > 1
-                                ? '${it.quantity}x ${it.itemName}'
-                                : it.itemName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        AmountText(
-                          amount: it.amount,
-                          type: row.type,
-                          style: Theme.of(ctx).textTheme.labelLarge,
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => Navigator.pop(ctx, 'customize'),
-                    icon: const Icon(Icons.call_split_rounded, size: 18),
-                    label: const Text('Sesuaikan Item'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () => Navigator.pop(ctx, 'attach'),
-                    icon: const Icon(Icons.layers_rounded, size: 18),
-                    label: const Text('Pakai Paket Ini'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
+    final wId =
+        row.walletId ??
+        _defaultWalletId ??
+        (wallets.isNotEmpty ? wallets.first.wallet.id : 0);
+    final res = await showApplyTemplateSheet(
+      context,
+      template: chosen,
+      wallets: wallets,
+      initialWalletId: wId,
+      initialActualAmount: row.amount,
+      showWalletPicker: false,
+      primaryLabel: 'Pakai Paket',
+      customizeLabel: 'Edit Item',
     );
 
-    if (action == null || !mounted) return;
-    if (action == 'customize') {
+    if (res == null || !mounted) return;
+    if (res.action == 'customize') {
+      row.amount = res.actualAmount;
       await _splitRow(row, wallets, initialTemplate: chosen);
       return;
     }
 
     setState(() {
       row.attachedTemplate = chosen;
+      row.attachedAdjustedItems = res.wasAdjusted ? res.adjustedItems : null;
+      row.amount = res.actualAmount;
       row.selected = true;
     });
     AppHaptics.selection(ref.read(settingsProvider).hapticsEnabled);
@@ -888,6 +823,7 @@ class _StatementImportScreenState extends ConsumerState<StatementImportScreen> {
                 row.attachedTemplate!.template.merchantName == null
                 ? row.merchantName
                 : null,
+            overrideItems: row.attachedAdjustedItems,
           );
           savedTemplateCount++;
         } else {
@@ -1457,7 +1393,9 @@ class _StatementImportScreenState extends ConsumerState<StatementImportScreen> {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     AmountText(
-                      amount: row.attachedTemplate?.totalAmount ?? row.amount,
+                      amount: row.attachedAdjustedItems != null
+                          ? row.amount
+                          : (row.attachedTemplate?.totalAmount ?? row.amount),
                       type: row.type,
                       signed: true,
                       style: tt.titleSmall?.copyWith(
@@ -1525,7 +1463,9 @@ class _StatementImportScreenState extends ConsumerState<StatementImportScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Paket: ${row.attachedTemplate!.template.name} (${row.attachedTemplate!.items.length} item)',
+                          row.attachedAdjustedItems != null
+                              ? 'Paket: ${row.attachedTemplate!.template.name} (${row.attachedAdjustedItems!.length} item • disesuaikan)'
+                              : 'Paket: ${row.attachedTemplate!.template.name} (${row.attachedTemplate!.items.length} item)',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: tt.labelMedium?.copyWith(
@@ -1535,8 +1475,10 @@ class _StatementImportScreenState extends ConsumerState<StatementImportScreen> {
                         ),
                       ),
                       InkWell(
-                        onTap: () =>
-                            setState(() => row.attachedTemplate = null),
+                        onTap: () => setState(() {
+                          row.attachedTemplate = null;
+                          row.attachedAdjustedItems = null;
+                        }),
                         child: Icon(
                           Icons.close_rounded,
                           size: 16,
@@ -1572,7 +1514,9 @@ class _StatementImportScreenState extends ConsumerState<StatementImportScreen> {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'Cocok Paket: ${matchedTemplate.template.name} (${CurrencyFormatter.format(matchedTemplate.totalAmount)})',
+                              matchedTemplate.totalAmount == row.amount
+                                  ? 'Cocok Paket: ${matchedTemplate.template.name} (${CurrencyFormatter.format(matchedTemplate.totalAmount)})'
+                                  : 'Mirip Paket: ${matchedTemplate.template.name} (selisih ${CurrencyFormatter.formatSigned(row.amount - matchedTemplate.totalAmount)})',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: tt.labelSmall?.copyWith(

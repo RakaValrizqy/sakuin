@@ -8,6 +8,7 @@ import 'package:sakuin/core/utils/amount_parser.dart';
 import 'package:sakuin/core/utils/currency_formatter.dart';
 import 'package:sakuin/core/utils/date_utils.dart';
 import 'package:sakuin/core/utils/haptics.dart';
+import 'package:sakuin/core/utils/template_adjustment_helper.dart';
 import 'package:sakuin/core/utils/thousands_input_formatter.dart';
 import 'package:sakuin/core/widgets/neobank_components.dart';
 import 'package:sakuin/features/category/category_providers.dart';
@@ -297,7 +298,16 @@ class _SplitTransactionSheetState extends ConsumerState<SplitTransactionSheet> {
             tpl.template.merchantName!.trim().isNotEmpty) {
           _merchantCtrl.text = tpl.template.merchantName!.trim();
         }
-        for (final it in tpl.items) {
+        final mode = TemplateAdjustmentHelper.defaultModeFor(
+          templateTotal: tpl.totalAmount,
+          actualTotal: _targetTotal,
+        );
+        final preparedItems = TemplateAdjustmentHelper.adjustTemplateItems(
+          tpl.items,
+          actualTotal: _targetTotal,
+          mode: mode,
+        );
+        for (final it in preparedItems) {
           _rows.add(
             _SplitRowData(
               name: it.itemName,
@@ -490,8 +500,17 @@ class _SplitTransactionSheetState extends ConsumerState<SplitTransactionSheet> {
     if (!mounted) return;
 
     final oldRows = List<_SplitRowData>.from(_rows);
+    final mode = TemplateAdjustmentHelper.defaultModeFor(
+      templateTotal: picked.totalAmount,
+      actualTotal: _targetTotal,
+    );
+    final preparedItems = TemplateAdjustmentHelper.adjustTemplateItems(
+      picked.items,
+      actualTotal: _targetTotal,
+      mode: mode,
+    );
     final nextRows = <_SplitRowData>[];
-    for (final it in picked.items) {
+    for (final it in preparedItems) {
       final row = _SplitRowData(
         name: it.itemName,
         quantity: it.quantity,
@@ -521,6 +540,70 @@ class _SplitTransactionSheetState extends ConsumerState<SplitTransactionSheet> {
     for (final r in oldRows) {
       r.dispose();
     }
+  }
+
+  void _autoAdjustRowsToTarget({
+    required bool addExtraFeeLine,
+    required bool proportional,
+  }) {
+    final rem = _remaining;
+    if (rem == 0 || _targetTotal <= 0) return;
+
+    if (addExtraFeeLine && rem > 0) {
+      final first = _rows.isNotEmpty ? _rows.first : null;
+      final row = _SplitRowData(
+        name: TemplateAdjustmentHelper.defaultExtraFeeLabel,
+        quantity: 1,
+        unitPriceText: CurrencyFormatter.format(rem, withSymbol: false),
+        amountText: CurrencyFormatter.format(rem, withSymbol: false),
+        categoryId: first?.categoryId,
+        pocketId: first?.pocketId,
+        note: 'Penyesuaian selisih',
+      );
+      _attachFocusListener(row);
+      setState(() => _rows.add(row));
+      AppHaptics.selection(ref.read(settingsProvider).hapticsEnabled);
+      return;
+    }
+
+    final activeIdx = <int>[];
+    final amounts = <int>[];
+    for (var i = 0; i < _rows.length; i++) {
+      final a = _rows[i].parsedAmount;
+      if (a > 0) {
+        activeIdx.add(i);
+        amounts.add(a);
+      }
+    }
+    if (amounts.isEmpty) return;
+
+    final adjusted = TemplateAdjustmentHelper.adjustAmounts(
+      amounts,
+      actualTotal: _targetTotal,
+      proportional: proportional,
+    );
+    setState(() {
+      for (var k = 0; k < activeIdx.length; k++) {
+        final r = _rows[activeIdx[k]];
+        final nextAmt = adjusted[k];
+        r.amountCtrl.text = CurrencyFormatter.format(
+          nextAmt,
+          withSymbol: false,
+        );
+        if (r.quantity > 1) {
+          r.unitPriceCtrl.text = CurrencyFormatter.format(
+            (nextAmt ~/ r.quantity).clamp(1, nextAmt),
+            withSymbol: false,
+          );
+        } else {
+          r.unitPriceCtrl.text = CurrencyFormatter.format(
+            nextAmt,
+            withSymbol: false,
+          );
+        }
+      }
+    });
+    AppHaptics.selection(ref.read(settingsProvider).hapticsEnabled);
   }
 
   Future<void> _saveCurrentAsTemplate() async {
@@ -875,6 +958,45 @@ class _SplitTransactionSheetState extends ConsumerState<SplitTransactionSheet> {
                             ),
                           ],
                         ),
+                        if (rem != 0 && _allocatedSum > 0) ...[
+                          const SizedBox(height: 10),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                if (rem > 0)
+                                  ActionChip(
+                                    visualDensity: VisualDensity.compact,
+                                    avatar: const Icon(
+                                      Icons.add_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      'Ongkir / Biaya (+${CurrencyFormatter.formatCompact(rem)})',
+                                    ),
+                                    onPressed: () => _autoAdjustRowsToTarget(
+                                      addExtraFeeLine: true,
+                                      proportional: false,
+                                    ),
+                                  ),
+                                ActionChip(
+                                  visualDensity: VisualDensity.compact,
+                                  avatar: const Icon(
+                                    Icons.auto_fix_high_rounded,
+                                    size: 15,
+                                  ),
+                                  label: const Text('Sesuaikan proporsional'),
+                                  onPressed: () => _autoAdjustRowsToTarget(
+                                    addExtraFeeLine: false,
+                                    proportional: true,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 10),
                         NeobankProgressBar(
                           value: progress,

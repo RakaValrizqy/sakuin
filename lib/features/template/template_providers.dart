@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sakuin/core/db/app_database.dart';
 import 'package:sakuin/core/db/db_provider.dart';
 import 'package:sakuin/core/services/notification_service.dart';
+import 'package:sakuin/core/utils/template_adjustment_helper.dart';
 import 'package:sakuin/features/transaction/transaction_providers.dart';
 
 final transactionTemplatesProvider =
@@ -52,6 +53,7 @@ class TemplateActions {
     String? attachmentPath,
     String? externalRef,
     String? merchantNameOverride,
+    List<TemplateItemInput>? overrideItems,
   }) async {
     final groupId = await _db.applyTransactionTemplate(
       templateId: templateId,
@@ -60,6 +62,7 @@ class TemplateActions {
       attachmentPath: attachmentPath,
       externalRef: externalRef,
       merchantNameOverride: merchantNameOverride,
+      overrideItems: overrideItems,
     );
     _bumpRevision();
     return groupId;
@@ -155,10 +158,38 @@ class TemplateMatcher {
         lower.startsWith('dana masuk ');
   }
 
+  /// Cek apakah merchant cocok dengan paket.
+  static bool isMerchantMatch(
+    TransactionTemplateWithItems tpl,
+    String? merchantHint,
+  ) {
+    if (_isGenericMerchant(merchantHint)) return false;
+    final tplMerchant = tpl.template.merchantName?.trim() ?? '';
+    if (tplMerchant.isEmpty) return false;
+    final a = AppDatabase.normalizeItemName(merchantHint!);
+    final b = AppDatabase.normalizeItemName(tplMerchant);
+    return a.length >= 3 &&
+        b.length >= 3 &&
+        (a == b || a.contains(b) || b.contains(a));
+  }
+
+  /// Cek apakah nominal [targetAmount] tergolong "cocok mirip" dengan total paket
+  /// (mis. beda tipis karena GoPay Coins Rp 20, diskon, atau tambahan ongkir).
+  static bool isNearAmountMatch(
+    TransactionTemplateWithItems tpl,
+    int? targetAmount,
+  ) {
+    if (targetAmount == null || targetAmount <= 0) return false;
+    return TemplateAdjustmentHelper.isNearAmount(
+      templateTotal: tpl.totalAmount,
+      targetAmount: targetAmount,
+    );
+  }
+
   /// Skor relevansi paket terhadap (amount, merchantHint, type):
   /// - 3: tipe cocok + nominal persis sama + merchant cocok
   /// - 2: tipe cocok + nominal persis sama
-  /// - 1: tipe cocok + merchant cocok
+  /// - 1: tipe cocok + merchant cocok ATAU nominal mirip (dalam toleransi selisih)
   /// - 0: tidak cocok langsung
   static int matchScore(
     TransactionTemplateWithItems tpl, {
@@ -171,25 +202,38 @@ class TemplateMatcher {
         targetAmount != null &&
         targetAmount > 0 &&
         tpl.totalAmount == targetAmount;
-    var merchantMatch = false;
-    if (!_isGenericMerchant(merchantHint) &&
-        tpl.template.merchantName != null &&
-        tpl.template.merchantName!.trim().isNotEmpty) {
-      final a = AppDatabase.normalizeItemName(merchantHint!);
-      final b = AppDatabase.normalizeItemName(tpl.template.merchantName!);
-      if (a.length >= 3 &&
-          b.length >= 3 &&
-          (a == b || a.contains(b) || b.contains(a))) {
-        merchantMatch = true;
-      }
-    }
+    final merchantMatch = isMerchantMatch(tpl, merchantHint);
+    final nearAmount = isNearAmountMatch(tpl, targetAmount);
+
     if (exactAmount && merchantMatch) return 3;
     if (exactAmount) return 2;
-    if (merchantMatch) return 1;
+    if (merchantMatch || nearAmount) return 1;
     return 0;
   }
 
-  /// Cari 1 paket terbaik yang benar-benar cocok (nominal sama persis atau merchant cocok).
+  static int _rankWeight(
+    TransactionTemplateWithItems tpl, {
+    int? targetAmount,
+    String? merchantHint,
+    String? filterType,
+  }) {
+    if (filterType != null && tpl.template.type != filterType) return -1;
+    final exactAmount =
+        targetAmount != null &&
+        targetAmount > 0 &&
+        tpl.totalAmount == targetAmount;
+    final merchantMatch = isMerchantMatch(tpl, merchantHint);
+    final nearAmount = isNearAmountMatch(tpl, targetAmount);
+
+    if (exactAmount && merchantMatch) return 500;
+    if (exactAmount) return 400;
+    if (nearAmount && merchantMatch) return 300;
+    if (merchantMatch) return 200;
+    if (nearAmount) return 100;
+    return 0;
+  }
+
+  /// Cari 1 paket terbaik yang benar-benar cocok (nominal persis, merchant cocok, atau nominal mirip).
   static TransactionTemplateWithItems? findBestMatch(
     List<TransactionTemplateWithItems> templates, {
     required int amount,
@@ -197,28 +241,34 @@ class TemplateMatcher {
     required String type,
   }) {
     TransactionTemplateWithItems? best;
-    var bestScore = 0;
+    var bestWeight = 0;
+    var bestDiff = 1 << 30;
     for (final tpl in templates) {
-      final score = matchScore(
+      final weight = _rankWeight(
         tpl,
         targetAmount: amount,
         merchantHint: merchantName,
         filterType: type,
       );
-      if (score > bestScore) {
-        bestScore = score;
+      if (weight <= 0) continue;
+      final diff = (tpl.totalAmount - amount).abs();
+      if (weight > bestWeight) {
+        bestWeight = weight;
+        bestDiff = diff;
         best = tpl;
-      } else if (score > 0 &&
-          score == bestScore &&
-          best != null &&
-          tpl.template.useCount > best.template.useCount) {
-        best = tpl;
+      } else if (weight == bestWeight && best != null) {
+        if (diff < bestDiff ||
+            (diff == bestDiff &&
+                tpl.template.useCount > best.template.useCount)) {
+          bestDiff = diff;
+          best = tpl;
+        }
       }
     }
     return best;
   }
 
-  /// Urutkan daftar paket: paket paling relevan di atas, lalu berdasarkan useCount tertinggi.
+  /// Urutkan daftar paket: paket paling relevan di atas, lalu selisih terkecil & useCount tertinggi.
   static List<TransactionTemplateWithItems> sortByRelevance(
     List<TransactionTemplateWithItems> templates, {
     int? targetAmount,
@@ -229,19 +279,24 @@ class TemplateMatcher {
         ? List<TransactionTemplateWithItems>.from(templates)
         : templates.where((t) => t.template.type == filterType).toList();
     filtered.sort((a, b) {
-      final sa = matchScore(
+      final wa = _rankWeight(
         a,
         targetAmount: targetAmount,
         merchantHint: merchantHint,
         filterType: filterType,
       );
-      final sb = matchScore(
+      final wb = _rankWeight(
         b,
         targetAmount: targetAmount,
         merchantHint: merchantHint,
         filterType: filterType,
       );
-      if (sb != sa) return sb.compareTo(sa);
+      if (wb != wa) return wb.compareTo(wa);
+      if (targetAmount != null && targetAmount > 0 && wa > 0) {
+        final da = (a.totalAmount - targetAmount).abs();
+        final db = (b.totalAmount - targetAmount).abs();
+        if (da != db) return da.compareTo(db);
+      }
       return b.template.useCount.compareTo(a.template.useCount);
     });
     return filtered;

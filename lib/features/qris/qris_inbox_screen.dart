@@ -17,6 +17,7 @@ import 'package:sakuin/features/category/category_providers.dart';
 import 'package:sakuin/features/debt/settle_debt_from_income_sheet.dart';
 import 'package:sakuin/features/receipt/split_bill_screen.dart';
 import 'package:sakuin/features/receipt/statement_import_screen.dart';
+import 'package:sakuin/features/template/template_apply_sheet.dart';
 import 'package:sakuin/features/template/template_picker_sheet.dart';
 import 'package:sakuin/features/template/template_providers.dart';
 import 'package:sakuin/features/transaction/split_transaction_sheet.dart';
@@ -828,136 +829,26 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
 
     final draftDate = DateTime.fromMillisecondsSinceEpoch(draft.occurredAt)
         .toLocal();
-    final isExactTotal = chosen.totalAmount == draft.amount;
-
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            NeobankSheetHeader(
-              title: 'Pakai Paket "${chosen.template.name}"',
-              subtitle:
-                  '${chosen.items.length} item (${chosen.totalQuantity} qty) • Total ${CurrencyFormatter.format(chosen.totalAmount)}',
-              showDivider: true,
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (!isExactTotal) ...[
-                    NeobankCard(
-                      color: AppColors.warningContainer(ctx),
-                      borderColor: AppColors.warning(ctx)
-                          .withValues(alpha: 0.3),
-                      padding: const EdgeInsets.all(12),
-                      radius: 14,
-                      child: Text(
-                        'Nominal notifikasi/QRIS ${CurrencyFormatter.format(draft.amount)} berbeda dengan total paket ${CurrencyFormatter.format(chosen.totalAmount)}. Disarankan ketuk "Sesuaikan Item" agar pas.',
-                        style: Theme.of(ctx).textTheme.bodySmall
-                            ?.copyWith(color: AppColors.textPrimary(ctx)),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  NeobankCard(
-                    color: AppColors.surfaceSubtle(ctx),
-                    padding: const EdgeInsets.all(14),
-                    radius: 16,
-                    child: Column(
-                      children: [
-                        for (final it in chosen.items)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 3),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    it.quantity > 1
-                                        ? '• ${it.quantity}x ${it.itemName}'
-                                        : '• ${it.itemName}',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  CurrencyFormatter.format(it.amount),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontFeatures: [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  DropdownButtonFormField<int>(
-                    initialValue: walletId,
-                    decoration: const InputDecoration(
-                      labelText: 'Dompet / Saku',
-                    ),
-                    items: [
-                      for (final wb in wallets)
-                        DropdownMenuItem(
-                          value: wb.wallet.id,
-                          child: Text(wb.wallet.name),
-                        ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setModalState(() => walletId = v);
-                    },
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => Navigator.pop(ctx, 'customize'),
-                          icon: const Icon(Icons.tune_rounded, size: 18),
-                          label: const Text('Sesuaikan'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: () => Navigator.pop(ctx, 'apply'),
-                          icon: const Icon(Icons.bolt_rounded, size: 18),
-                          label: const Text('Simpan'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+    final res = await showApplyTemplateSheet(
+      context,
+      template: chosen,
+      wallets: wallets,
+      initialWalletId: walletId,
+      initialActualAmount: draft.amount,
+      primaryLabel: 'Simpan',
+      customizeLabel: 'Edit Item',
     );
+    if (res == null || !mounted) return;
 
-    if (action == null || !mounted) return;
-
-    if (action == 'customize') {
+    if (res.action == 'customize') {
       await ref
           .read(templateActionsProvider)
           .markTemplateUsed(chosen.template.id);
       if (!mounted) return;
       final saved = await showSplitNewTransactionSheet(
         context,
-        totalAmount: draft.amount,
-        walletId: walletId,
+        totalAmount: res.actualAmount,
+        walletId: res.walletId,
         occurredAt: draftDate,
         merchantName: draft.merchantName,
         externalRef: draft.emailUid,
@@ -979,13 +870,14 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
         .read(templateActionsProvider)
         .applyTemplate(
           templateId: chosen.template.id,
-          walletId: walletId,
+          walletId: res.walletId,
           occurredAt: draftDate,
           externalRef: draft.emailUid,
           merchantNameOverride:
               (chosen.template.merchantName == null && !isGeneric)
               ? draft.merchantName
               : null,
+          overrideItems: res.wasAdjusted ? res.adjustedItems : null,
         );
     await ref.read(qrisSyncServiceProvider).markDraftConfirmed(draft.id);
     AppHaptics.medium(ref.read(settingsProvider).hapticsEnabled);
@@ -993,7 +885,9 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Paket "${chosen.template.name}" (${chosen.items.length} item) tersimpan!',
+            res.wasAdjusted
+                ? 'Paket "${chosen.template.name}" disesuaikan & dicatat (${CurrencyFormatter.format(res.actualAmount)})'
+                : 'Paket "${chosen.template.name}" (${chosen.items.length} item) tersimpan!',
           ),
         ),
       );
@@ -1910,7 +1804,11 @@ class _QrisInboxScreenState extends ConsumerState<QrisInboxScreen> {
                                                 const SizedBox(width: 8),
                                                 Expanded(
                                                   child: Text(
-                                                    'Cocok Paket: ${matchedTemplate.template.name} (${matchedTemplate.items.length} item • ${CurrencyFormatter.format(matchedTemplate.totalAmount)})',
+                                                    matchedTemplate
+                                                                .totalAmount ==
+                                                            draft.amount
+                                                        ? 'Cocok Paket: ${matchedTemplate.template.name} (${matchedTemplate.items.length} item • ${CurrencyFormatter.format(matchedTemplate.totalAmount)})'
+                                                        : 'Mirip Paket: ${matchedTemplate.template.name} (selisih ${CurrencyFormatter.formatSigned(draft.amount - matchedTemplate.totalAmount)})',
                                                     maxLines: 1,
                                                     overflow:
                                                         TextOverflow.ellipsis,
